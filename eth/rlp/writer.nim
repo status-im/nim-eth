@@ -50,6 +50,11 @@ proc appendInt(self: var RlpWriter, i: SomeUnsignedInt) =
 template appendImpl(self: var RlpWriter, data: openArray[byte]) =
   self.appendBlob(data)
 
+template appendImpl[N](self: var RlpWriter, ab: ArrayBuf[N, byte]) =
+  ## Encoded as a blob of the actual length, identical to `seq[byte]` -
+  ## the remaining capacity is not part of the encoding.
+  self.appendBlob(ab.data())
+
 template appendImpl(self: var RlpWriter, data: openArray[char]) =
   self.appendBlob(data.toOpenArrayByte(0, data.high))
 
