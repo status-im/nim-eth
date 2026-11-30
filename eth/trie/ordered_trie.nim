@@ -1,6 +1,10 @@
 {.push raises: [].}
 
-import ../common/hashes, ../rlp, ../rlp/[hash_writer, length_writer, two_pass_writer], stew/arraybuf
+import
+  ../common/hashes,
+  ../rlp,
+  ../rlp/[hash_writer, length_writer, two_pass_writer],
+  stew/arraybuf
 
 export hashes
 
@@ -59,24 +63,30 @@ template appendLeaf(w: var RlpWriter, keypath: ArrayBuf[10, byte], value: auto) 
   w.wrapEncoding(1)
   w.append(value)
 
-template appendExtension(w: var RlpWriter, keypath: ArrayBuf[10, byte], value: ShortHash) =
+template appendExtension(
+    w: var RlpWriter, keypath: ArrayBuf[10, byte], value: ShortHash
+) =
   w.startList(2)
   w.append(keypath.data)
   w.append(value)
 
-func append*(w: var RlpWriter, key: ShortHash) =
+func append(w: var RlpWriter, key: ShortHash) =
+  # Careful, this append function must not become public or it will be used
+  # in preference of the more generic ArrayBuf writer
   if 1 < key.len and key.len < 32:
     w.appendRawBytes key.data
   else:
     w.append key.data
 
-template appendBranch(w: var RlpWriter, branchNode: ArrayBuf[16, ShortHash]) = 
+template appendBranch(w: var RlpWriter, branchNode: ArrayBuf[16, ShortHash]) =
   w.startList(17)
   for n in 0 .. 15:
     w.append(branchNode[n])
   w.append(openArray[byte]([]))
 
-func encodeLeaf(w: var TrieRlpWriter, keypath: ArrayBuf[10, byte], value: auto): ShortHash =
+func encodeLeaf(
+    w: var TrieRlpWriter, keypath: ArrayBuf[10, byte], value: auto
+): ShortHash =
   w.clear()
   w.tracker.appendLeaf(keypath, value)
   if w.tracker.totalLength < 32:
@@ -90,7 +100,9 @@ func encodeLeaf(w: var TrieRlpWriter, keypath: ArrayBuf[10, byte], value: auto):
     let buf = w.hashWriter.finish()
     return ShortHash.initCopyFrom(buf.data)
 
-func encodeExtension(w: var TrieRlpWriter, keypath: ArrayBuf[10, byte], value: ShortHash): ShortHash =
+func encodeExtension(
+    w: var TrieRlpWriter, keypath: ArrayBuf[10, byte], value: ShortHash
+): ShortHash =
   w.clear()
   w.tracker.appendExtension(keypath, value)
   if w.tracker.totalLength < 32:
@@ -182,7 +194,9 @@ proc keyToIndex(b: var OrderedTrieRootBuilder, key: uint64): int =
   else:
     int key
 
-proc updateHash(b: var OrderedTrieRootBuilder, w: var TrieRlpWriter, key: uint64, v: auto) =
+proc updateHash(
+    b: var OrderedTrieRootBuilder, w: var TrieRlpWriter, key: uint64, v: auto
+) =
   let
     pos = b.keyToIndex(key)
     cur = rlp.encodeInt(key)
@@ -207,7 +221,6 @@ proc updateHash(b: var OrderedTrieRootBuilder, w: var TrieRlpWriter, key: uint64
             prev.sharedPrefixLen(cur)
 
       w.encodeLeaf(cur.hexPrefixEncode(spl + 1, cur.nibbles, isLeaf = true), v)
-
     except RlpError:
       raiseAssert "RLP failures not expected"
 
@@ -219,7 +232,9 @@ proc add*[T](b: var OrderedTrieRootBuilder, w: var TrieRlpWriter, v: openArray[T
     b.updateHash(w, uint64 b.items, item)
     b.items += 1
 
-proc computeKey(b: var OrderedTrieRootBuilder, w: var TrieRlpWriter, rng: Slice[int], depth: int): ShortHash =
+proc computeKey(
+    b: var OrderedTrieRootBuilder, w: var TrieRlpWriter, rng: Slice[int], depth: int
+): ShortHash =
   if rng.len == 0:
     ShortHash.initCopyFrom([byte 128]) # RLP of empty list
   elif rng.len == 1: # Leaf
@@ -256,11 +271,10 @@ proc computeKey(b: var OrderedTrieRootBuilder, w: var TrieRlpWriter, rng: Slice[
           branchNode[n] = b.computeKey(w, pos .. pos + x - 1, depth + 1)
         pos += x
 
-      return w.encodeBranch(branchNode) 
+      return w.encodeBranch(branchNode)
     else:
       return w.encodeExtension(
-        ka.hexPrefixEncode(depth, p, isLeaf = false),
-        b.computeKey(w, rng, p)
+        ka.hexPrefixEncode(depth, p, isLeaf = false), b.computeKey(w, rng, p)
       )
 
 proc rootHash*(b: var OrderedTrieRootBuilder, w: var TrieRlpWriter): Root =
