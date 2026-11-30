@@ -13,7 +13,7 @@
 
 import
   std/strutils,
-  stew/[byteutils, shims/macros],
+  stew/[arraybuf, byteutils, shims/macros],
   results,
   ./rlp/[writer, object_serialization],
   ./rlp/priv/defs
@@ -493,6 +493,25 @@ func readImpl[E](rlp: var Rlp, T: type seq[E]): T {.raises: [RlpError].} =
 
 func readImpl[E](rlp: var Rlp, T: type openArray[E]): seq[E] {.raises: [RlpError].} =
   readImpl(rlp, seq[E])
+
+func readImpl[N](rlp: var Rlp, T: type ArrayBuf[N, byte]): T {.raises: [RlpError].} =
+  ## Decoded from a blob, identical to `seq[byte]`. The fixed-capacity bound
+  ## is enforced here, when the field is set: a blob longer than the buffer
+  ## capacity is rejected rather than silently truncated.
+  let item = rlp.item()
+  if item.typ != rlpBlob:
+    raiseExpectedBlob()
+
+  if item.payload.len > N:
+    raise newException(
+      RlpTypeMismatch,
+      "Blob longer than the fixed-capacity buffer (max " & $N & " bytes)",
+    )
+
+  result.n = cast[typeof(result.n)](item.payload.len)
+  if item.payload.len > 0:
+    copyMem(addr result[0], addr rlp.bytes[item.payload.a], item.payload.len)
+  rlp.positionAfter(item)
 
 func readImpl(
     rlp: var Rlp, T: type[object | tuple], wrappedInList = wrapObjsInList

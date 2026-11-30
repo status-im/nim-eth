@@ -55,7 +55,7 @@ proc generate() {.raises: [CatchableError].} =
     storedReceipts = @[
       StoredReceipt(receiptType: Eip1559Receipt, status: true, cumulativeGasUsed: 21000, logs: logs)]
     header = Header(
-      number: 1, gasLimit: 30_000_000, extraData: @[byte 1],
+      number: 1, gasLimit: 30_000_000, extraData: toExtraData([byte 1]),
       baseFeePerGas: Opt.some(7.u256), withdrawalsRoot: Opt.some(default(Hash32)),
       blobGasUsed: Opt.some(0'u64), excessBlobGas: Opt.some(0'u64),
       parentBeaconBlockRoot: Opt.some(default(Hash32)),

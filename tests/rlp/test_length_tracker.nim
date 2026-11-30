@@ -128,14 +128,15 @@ suite "RLP length tracker":
       checkAgainstDirect(outer)
 
   test "objects":
+    const maxExtra: array[32, byte] = default(array[32, byte])
     checkAgainstDirect(Header(number: 21_000_000'u64, gasLimit: 30_000_000'u64))
     checkAgainstDirect(
       Account(nonce: 42, balance: high(UInt256))
     )
     checkAgainstDirect(
       @[
-        Header(number: 1'u64, extraData: newSeq[byte](64)),
-        Header(number: high(uint64), extraData: newSeq[byte](0)),
+        Header(number: 1'u64, extraData: toExtraData(maxExtra)),
+        Header(number: high(uint64), extraData: toExtraData([])),
       ]
     )
 

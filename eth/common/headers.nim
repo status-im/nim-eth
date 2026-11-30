@@ -7,12 +7,25 @@
 
 {.push raises: [].}
 
-import ./[addresses, base, hashes, times]
+import ./[addresses, base, hashes, times], stew/arraybuf
 
-export addresses, base, hashes, times
+export addresses, base, hashes, times, arraybuf
 
 type
   DifficultyInt* = UInt256
+
+  ExtraData* = ArrayBuf[32, byte]
+    ## The execution spec uses `Bytes` in the type declaration which allows for
+    ## arbitrary lengths of extra data, but then goes on to limit the allowed
+    ## length to 32 bytes during header validation:
+    ##
+    ## https://github.com/ethereum/execution-specs/blob/51fac24740e662844446439ceeb96a460aae0ba0/src/ethereum/cancun/fork.py#L318
+    ##
+    ## To avoid the potentially large allocation and to keep the block header
+    ## trivial / allocation-free, we encode this upper bound in the type instead.
+    ##
+    ## Historically, Clique (EIP-225) and similar networks used extra_data for
+    ## their own purposes and stored more than 32 bytes here.
 
   Header* = object
     # https://github.com/ethereum/execution-specs/blob/51fac24740e662844446439ceeb96a460aae0ba0/src/ethereum/cancun/blocks.py
@@ -28,7 +41,7 @@ type
     gasLimit*: GasInt
     gasUsed*: GasInt
     timestamp*: EthTime
-    extraData*: seq[byte]
+    extraData*: ExtraData
     mixHash*: Bytes32
       ## AKA mix_digest in some specs - Hash32 in the eth API but Bytes32 in
       ## the execution API and spec!
@@ -50,3 +63,8 @@ template `prevRandao=`*(h: Header, hash: Bytes32) =
   h.mixHash = hash
 
 template txRoot*(h: Header): Root = h.transactionsRoot
+
+func toExtraData*(data: openArray[byte]): ExtraData =
+  ## Convert a byte sequence to the fixed-capacity `extraData` buffer, dropping
+  ## any bytes beyond the 32-byte cap.
+  ExtraData.initCopyFrom(data)

@@ -75,7 +75,7 @@ const
     gasLimit: 3141592.GasInt,
     gasUsed: 891237.GasInt,
     timestamp: EthTime(15748660),
-    extraData: @[],
+    extraData: toExtraData([]),
     mixHash: Bytes32.fromHex("0x378c37bd4d8692035f9d03a619d7c44a579d3b1c1c52db3096bc92a71b74aeb5"),
     nonce: Bytes8.fromHex("0x4ea813c0c15b4215"),
     baseFeePerGas: Opt.some(9.u256),

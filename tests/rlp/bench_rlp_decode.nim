@@ -87,7 +87,7 @@ func pragueHeader(): Header =
     gasLimit: 36_000_000'u64,
     gasUsed: 17_123_456'u64,
     timestamp: EthTime(1_745_000_000),
-    extraData: @(toOpenArrayByte("beaverbuild.org", 0, 14)),
+    extraData: toExtraData(toOpenArrayByte("beaverbuild.org", 0, 14)),
     mixHash: Bytes32.copyFrom(filler(32, 7)),
     nonce: default(Bytes8),
     baseFeePerGas: Opt.some(1_234_567_890.u256),
