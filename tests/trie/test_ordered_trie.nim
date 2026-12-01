@@ -108,6 +108,43 @@ suite "OrderedTrie":
       check:
         b1 == b2
 
+  test "Zero-length items - branch node under 32 bytes stored inline":
+    let
+      items = @[0'u64, 0'u64, 0'u64]
+      leaf = @[byte 0xc3, 0x20, 0x81, 0x80]
+      leaf0 = @[byte 0xc3, 0x30, 0x81, 0x80]
+      smallBranch =
+        @[byte 0xd7, 0x80] & leaf & leaf & repeat(byte 0x80, 13) & @[byte 0x80]
+      rootRlp =
+        @[byte 0xeb] & smallBranch & repeat(byte 0x80, 7) & leaf0 & repeat(byte 0x80, 7) &
+        @[byte 0x80]
+      b1 = orderedTrieRoot(items)
+      b2 = block:
+        var db2 = initHexaryTrie(newMemoryDB())
+        for i, v in items:
+          db2.put(rlp.encodeInt(uint64 i).data, rlp.encode(v))
+        db2.rootHash()
+
+    check:
+      smallBranch.len < 32
+      rootRlp.len == 44
+      b1 == b2
+      # The hand-computed root proves the 24-byte sub-branch was stored
+      # inline; had it been replaced by its keccak256 the root would differ.
+      b1 == keccak256(rootRlp)
+
+  test "Zero-length items - maximal value encoding fills the value writer":
+    let
+      items = @[newSeq[byte](27), newSeq[byte](27)]
+      b1 = orderedTrieRoot(items)
+      b2 = block:
+        var db2 = initHexaryTrie(newMemoryDB())
+        for i, v in items:
+          db2.put(rlp.encodeInt(uint64 i).data, rlp.encode(v))
+        db2.rootHash()
+
+    check b1 == b2
+
   test "Transaction Trie - interleaved lists and wrappings":
     let
       txs = @[tx]

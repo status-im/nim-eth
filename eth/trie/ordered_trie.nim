@@ -78,10 +78,10 @@ func append(w: var RlpWriter, key: ShortHash) =
   else:
     w.append key.data
 
-template appendBranch(w: var RlpWriter, branchNode: ArrayBuf[16, ShortHash]) =
+template appendBranch(w: var RlpWriter, branchNode: array[16, ShortHash]) =
   w.startList(17)
-  for n in 0 .. 15:
-    w.append(branchNode[n])
+  for b in branchNode:
+    w.append(b)
   w.append(openArray[byte]([]))
 
 func encodeLeaf(
@@ -93,12 +93,12 @@ func encodeLeaf(
     w.twoPassWriter.reInit(w.tracker)
     w.twoPassWriter.appendLeaf(keypath, value)
     let buf = w.twoPassWriter.finish()
-    return ShortHash.initCopyFrom(buf)
+    ShortHash.initCopyFrom(buf)
   else:
     w.hashWriter.reInit(w.tracker)
     w.hashWriter.appendLeaf(keypath, value)
     let buf = w.hashWriter.finish()
-    return ShortHash.initCopyFrom(buf.data)
+    ShortHash.initCopyFrom(buf.data)
 
 func encodeExtension(
     w: var TrieRlpWriter, keypath: ArrayBuf[10, byte], value: ShortHash
@@ -109,26 +109,26 @@ func encodeExtension(
     w.twoPassWriter.reInit(w.tracker)
     w.twoPassWriter.appendExtension(keypath, value)
     let buf = w.twoPassWriter.finish()
-    return ShortHash.initCopyFrom(buf)
+    ShortHash.initCopyFrom(buf)
   else:
     w.hashWriter.reInit(w.tracker)
     w.hashWriter.appendExtension(keypath, value)
     let buf = w.hashWriter.finish()
-    return ShortHash.initCopyFrom(buf.data)
+    ShortHash.initCopyFrom(buf.data)
 
-func encodeBranch(w: var TrieRlpWriter, v: ArrayBuf[16, ShortHash]): ShortHash =
+func encodeBranch(w: var TrieRlpWriter, v: array[16, ShortHash]): ShortHash =
   w.clear()
   w.tracker.appendBranch(v)
   if w.tracker.totalLength < 32:
     w.twoPassWriter.reInit(w.tracker)
     w.twoPassWriter.appendBranch(v)
     let buf = w.twoPassWriter.finish()
-    return ShortHash.initCopyFrom(buf)
+    ShortHash.initCopyFrom(buf)
   else:
     w.hashWriter.reInit(w.tracker)
     w.hashWriter.appendBranch(v)
     let buf = w.hashWriter.finish()
-    return ShortHash.initCopyFrom(buf.data)
+    ShortHash.initCopyFrom(buf.data)
 
 func keyAtIndex(b: var OrderedTrieRootBuilder, i: int): RlpIntBuf =
   # Given a leaf index, compute the rlp-encoded key
@@ -169,7 +169,7 @@ func hexPrefixEncode(
   let nibbleCount = iend - ibegin
   var oddnessFlag = (nibbleCount and 1) != 0
   result.setLen((nibbleCount div 2) + 1)
-  result[0] = byte((int(isLeaf) * 2 + int(oddnessFlag)) shl 4)
+  result[0] = (byte(isLeaf) shl 5) or (byte(oddnessFlag) shl 4)
   var writeHead = 0
 
   for i in ibegin ..< iend:
@@ -250,15 +250,14 @@ proc computeKey(
     if depth == 0:
       p = 0
     else:
-      for i in 1 ..< rng.len:
-        # TODO We can get rid of this loop by observing what the nibbles in the
-        #      RLP integer encoding have in common and adjust accordingly
-        p = min(p, sharedPrefixLen(ka, b.keyAtIndex(rng.a + i)))
-        if p == depth:
-          break
+      # The keys are sorted, so the shortest shared prefix between the first
+      # key and any other key in the range is achieved at the last key - any
+      # key sharing a longer prefix with the first key would also have to
+      # share it with the last key, which lies between them.
+      p = sharedPrefixLen(ka, b.keyAtIndex(rng.b))
 
     if p == depth: # No shared prefix - this is a branch
-      var branchNode = ArrayBuf[16, ShortHash]()
+      var branchNode {.noinit.}: array[16, ShortHash]
       # Sub-divide the keys by nibble and recurse
       var pos = rng.a
       for n in 0 .. 15:
@@ -269,11 +268,13 @@ proc computeKey(
 
         if x > 0:
           branchNode[n] = b.computeKey(w, pos .. pos + x - 1, depth + 1)
+        else:
+          branchNode[n].n = 0
         pos += x
 
-      return w.encodeBranch(branchNode)
+      w.encodeBranch(branchNode)
     else:
-      return w.encodeExtension(
+      w.encodeExtension(
         ka.hexPrefixEncode(depth, p, isLeaf = false), b.computeKey(w, rng, p)
       )
 
