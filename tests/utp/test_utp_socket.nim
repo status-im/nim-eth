@@ -85,6 +85,33 @@ procSuite "uTP socket":
     await socket.destroyWait()
     fut1.cancelSoon()
 
+  asyncTest "Destroying outgoing socket before it is connected should fail the connection future":
+    let q = newAsyncQueue[Packet]()
+    let socket = newOutgoingSocket[TransportAddress](
+      testAddress,
+      initTestSnd(q),
+      SocketConfig.init(),
+      defaultRcvOutgoingId,
+      rng[]
+    )
+    let connectFut = socket.startOutgoingSocket()
+    let initialPacket = await q.get()
+
+    check:
+      initialPacket.header.pType == ST_SYN
+
+    # As done by the router on a reset from the remote or on shutdown, and by
+    # `close` on a socket that is not connected yet
+    socket.destroy()
+
+    # Shorter than the SYN timeout of the default config
+    check:
+      await connectFut.withTimeout(milliseconds(500))
+      connectFut.failed()
+      connectFut.error() of ConnectionError
+
+    await waitUntil(proc (): bool = socket.isClosedAndCleanedUpAllResources())
+
   asyncTest "Processing in order ack should make socket connected":
     let q = newAsyncQueue[Packet]()
     let initialRemoteSeq = 10'u16

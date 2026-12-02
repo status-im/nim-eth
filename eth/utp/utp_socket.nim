@@ -431,6 +431,10 @@ proc destroy*(s: UtpSocket) =
   debug "Destroying socket", socket = s.socketKey
   ## Moves socket to destroy state and clean all resources.
   ## Remote is not notified in any way about socket end of life.
+  # Nothing else completes the connection future once the socket is destroyed
+  if s.state == SynSent and not s.connectionFuture.finished():
+    s.connectionFuture.fail((ref ConnectionError)(
+      msg: "Socket destroyed before connection was established"))
   s.state = Destroy
   s.eventLoop.cancelSoon()
   # This procedure initiate cleanup process which goes like:
