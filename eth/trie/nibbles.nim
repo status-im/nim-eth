@@ -230,7 +230,7 @@ func toHexPrefix*(r: NibblesBuf, isLeaf = false): HexPrefixBuf {.noinit.} =
     limbs = (r.iend + 15).limb
     isOdd = (r.iend and 1) > 0
 
-  result[0] = (byte(isLeaf) * 2 + byte(isOdd)) shl 4
+  result[0] = (byte(isLeaf) shl 5) or (byte(isOdd) shl 4)
 
   if isOdd:
     result[0] = result[0] or byte(r.limbs[0] shr 60)
