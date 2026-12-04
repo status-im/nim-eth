@@ -1,5 +1,5 @@
 # proof verification
-# Copyright (c) 2022-2023 Status Research & Development GmbH
+# Copyright (c) 2022-2026 Status Research & Development GmbH
 # Licensed and distributed under either of
 #   * MIT license (license terms in the root directory or at https://opensource.org/licenses/MIT).
 #   * Apache v2 license (license terms in the root directory or at https://www.apache.org/licenses/LICENSE-2.0).
@@ -162,3 +162,16 @@ suite "MPT trie proof verification":
         verifyMptProof(proof, trie.rootHash, "doex".toBytes, "reindeer".toBytes).isMissing()
         verifyMptProof(proof, trie.rootHash, "doe".toBytes, "reindeer".toBytes).isValid()
 
+  test "Validate proof for key longer than 32 bytes":
+    let db = newMemoryDB()
+    var trie = initHexaryTrie(db)
+
+    let key = repeat(0x11'u8, 32)
+    trie.put(key, "v".toBytes)
+
+    let
+      longKey = key & @[0x07'u8]
+      proof = trie.getBranch(key)
+    check:
+      verifyMptProof(proof, trie.rootHash, key, "v".toBytes).isValid()
+      verifyMptProof(proof, trie.rootHash, longKey, "v".toBytes).kind == InvalidProof
