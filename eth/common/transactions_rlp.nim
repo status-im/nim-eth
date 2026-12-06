@@ -121,10 +121,9 @@ proc appendTxEip8141(w: var RlpWriter, tx: Transaction) =
   w.append(tx.frames)
   w.append(tx.signatures)
   block:
-    w.startList(3)
-    w.append(tx.maxPriorityFeePerGas)
+    w.startList(2)
     w.append(tx.maxFeePerGas)
-    w.append(tx.maxFeePerBlobGas)
+    w.append(tx.maxPriorityFeePerGas)
   w.append(tx.versionedHashes)
 
 proc appendTxPayload(w: var RlpWriter, tx: Transaction) =
@@ -227,14 +226,22 @@ proc rlpEncodeEip7702(w: var RlpWriter, tx: Transaction) =
   w.append(tx.accessList)
   w.append(tx.authorizationList)
 
+func findOffset(data: openArray[byte]): int =
+  for i, c in data:
+    if c != 0.byte:
+      return i
+  doAssert(false, "unreachable code")
+
 proc appendSignature(w: var RlpWriter, sig: FrameSignature) =
   w.startList(4)
   w.append(sig.scheme)
   w.append(sig.signer)
   w.append(sig.msg)
-  if sig.msg.len == 0:
-    let signaturesLenBytes = sig.signature.len.uint64.toBytesBE
-    w.append(signaturesLenBytes)
+  if sig.msg.len == 0 and sig.signature.len > 0:
+    let
+      length = sig.signature.len.uint64.toBytesBE
+      offset = length.findOffset()
+    w.append(length.toOpenArray(offset, length.len-1))
   else:
     w.append(sig.signature)
 
@@ -253,10 +260,9 @@ proc rlpEncodeEip8141(w: var RlpWriter, tx: Transaction) =
   w.append(tx.frames)
   w.appendSignatures(tx.signatures)
   block:
-    w.startList(3)
-    w.append(tx.maxPriorityFeePerGas)
+    w.startList(2)
     w.append(tx.maxFeePerGas)
-    w.append(tx.maxFeePerBlobGas)
+    w.append(tx.maxPriorityFeePerGas)
   w.append(tx.versionedHashes)
 
 proc encodeUnsignedTransaction*(w: var RlpWriter, tx: Transaction, eip155: bool) =
@@ -437,9 +443,8 @@ proc readTxEip8141(rlp: var Rlp, tx: var Transaction) {.raises: [RlpError].} =
     rlp.read(tx.frames)
     rlp.read(tx.signatures)
     rlp.consumeList:
-      rlp.read(tx.maxPriorityFeePerGas)
       rlp.read(tx.maxFeePerGas)
-      rlp.read(tx.maxFeePerBlobGas)
+      rlp.read(tx.maxPriorityFeePerGas)
     rlp.read(tx.versionedHashes)
 
 proc readTxType(rlp: var Rlp): TxType {.raises: [RlpError].} =
