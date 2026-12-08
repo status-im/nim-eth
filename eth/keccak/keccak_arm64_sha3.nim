@@ -35,8 +35,8 @@ static:
 {.pragma: neon, importc, cdecl, header: "<arm_neon.h>".}
 
 type
-  uint64x1_t {.importc, byCopy.} = object
-  uint64x2_t {.importc, byCopy.} = object
+  uint64x1_t {.importc, bycopy.} = object
+  uint64x2_t {.importc, bycopy.} = object
 
 func vld1_u64(data: pointer): uint64x1_t {.neon.}
 func vld1q_u64(data: pointer): uint64x2_t {.neon.}
