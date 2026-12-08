@@ -100,7 +100,10 @@ template keccakRound(src, dst, c, d: untyped, rc: uint64) =
 
   dst[0] = dst[0] xor rc
 
-func keccakF(state: var array[25, uint64]) =
+func keccakF*(state: var array[25, uint64]) =
+  ## The Keccak-f[1600] permutation, in place.
+  ## - Lane `x + 5*y` holds A[x, y].
+  ## - A sponge XORs input bytes `8*i ..< 8*i + 8` into lane `i`, little-endian.
   var
     a {.noinit.}: array[25, uint64]
     e {.noinit.}: array[25, uint64]
@@ -116,6 +119,27 @@ func keccakF(state: var array[25, uint64]) =
     r += 2
 
   state = a
+
+const keccakSha3* {.booldefine.} = true
+  ## `keccakFx2` with ARM64's SHA3 instructions, on Apple silicon.
+  ## `-d:keccakSha3=false`: one state after the other, as on other targets.
+
+when keccakSha3 and defined(arm64) and defined(macosx):
+  import ./keccak_arm64_sha3
+
+func keccakFx2*(a, b: var array[25, uint64]) =
+  ## `keccakF` of two states: the same as `keccakF(a)` and `keccakF(b)`.
+  ## - Apple silicon (every Mac has the SHA3 extension): both at once,
+  ##   in NEON registers, for about twice the throughput.
+  ## - Elsewhere: one after the other.
+  ## - `a` and `b` may be the same state: it is then permuted once,
+  ##   so an odd number of states can pass the last one twice.
+  when keccakSha3 and defined(arm64) and defined(macosx):
+    keccakFx2Sha3(a, b)
+  else:
+    keccakF(a)
+    if b.addr != a.addr:
+      keccakF(b)
 
 type
   KeccakXkcpCtx* = object
