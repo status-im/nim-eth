@@ -120,21 +120,41 @@ func keccakF*(state: var array[25, uint64]) =
 
   state = a
 
-const keccakSha3* {.booldefine.} = true
-  ## `keccakFx2` with ARM64's SHA3 instructions, on Apple silicon.
-  ## `-d:keccakSha3=false`: one state after the other, as on other targets.
+const
+  keccakSha3* {.booldefine.} = true
+    ## `keccakFx2` with ARM64's SHA3 instructions, on CPUs that have them.
+    ## `-d:keccakSha3=false`: one state after the other, as on other targets.
+  useSha3 = keccakSha3 and defined(arm64) and (defined(macosx) or defined(linux))
 
-when keccakSha3 and defined(arm64) and defined(macosx):
+when useSha3:
   import ./keccak_arm64_sha3
+
+  when defined(macosx):
+    const sha3Supported = true # every Apple silicon Mac
+  else:
+    # What Linux reports, read once at startup. Checked here because
+    # `keccak_arm64_sha3` is compiled for SHA3: nothing in it runs on other CPUs.
+    proc getauxval(kind: culong): culong {.importc, header: "<sys/auxv.h>".}
+    let sha3Supported = (getauxval(16) and (1 shl 17)) != 0 # AT_HWCAP: HWCAP_SHA3
+else:
+  const sha3Supported = false # no SHA3 code in this build
+
+  template keccakFx2Sha3(a, b: untyped) =
+    discard # never called: `sha3Supported` is false
+
+func hasSha3*(): bool =
+  ## Whether `keccakFx2` uses ARM64's SHA3 instructions on this CPU
+  {.cast(noSideEffect).}:
+    sha3Supported # set once, at startup
 
 func keccakFx2*(a, b: var array[25, uint64]) =
   ## `keccakF` of two states: the same as `keccakF(a)` and `keccakF(b)`.
-  ## - Apple silicon (every Mac has the SHA3 extension): both at once,
+  ## - ARM64 CPUs with SHA3: both at once,
   ##   in NEON registers, for about twice the throughput.
   ## - Elsewhere: one after the other.
   ## - `a` and `b` may be the same state: it is then permuted once,
   ##   so an odd number of states can pass the last one twice.
-  when keccakSha3 and defined(arm64) and defined(macosx):
+  if hasSha3():
     keccakFx2Sha3(a, b)
   else:
     keccakF(a)
@@ -154,7 +174,7 @@ func keccakFx4*(a, b, c, d: var array[25, uint64]) =
   ## `keccakF` of four states: the same as `keccakF` on each.
   ## - x86-64 with AVX2: all four at once, in 256-bit registers.
   ## - Elsewhere: `keccakFx2(a, b)`, then `keccakFx2(c, d)`.
-  ##   Apple silicon permutes each pair at once.
+  ##   ARM64 with SHA3 permutes each pair at once.
   ## - `d` may be `c`: it is then permuted once,
   ##   so three states can pass the last one twice.
   when useAvx2:

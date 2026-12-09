@@ -19,7 +19,8 @@
 ##   The scalar permutation needs about 100 per state.
 ## - All 25 lanes stay in the 32 NEON registers.
 ##
-## Where: every Apple silicon Mac (Apple cores have FEAT_SHA3 since the A13).
+## Where: CPUs with FEAT_SHA3, as `keccak_xkcp`'s `hasSha3` checks: every Apple
+## silicon Mac (Apple cores since the A13), and Linux CPUs like Graviton 3.
 ## Speed on Apple M4 Pro: about 63 ns per permutation, against 145 ns one at a time.
 
 {.push raises: [], gcsafe, checks: off.}
