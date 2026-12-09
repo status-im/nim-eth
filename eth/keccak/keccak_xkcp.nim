@@ -141,6 +141,30 @@ func keccakFx2*(a, b: var array[25, uint64]) =
     if b.addr != a.addr:
       keccakF(b)
 
+const
+  keccakAvx2* {.booldefine.} = true
+    ## `keccakFx4` with AVX2, on x86-64 CPUs that have it (checked at run time).
+    ## `-d:keccakAvx2=false`: two `keccakFx2`, as on other targets.
+  useAvx2 = keccakAvx2 and defined(amd64) and (defined(gcc) or defined(clang))
+
+when useAvx2:
+  import ./keccak_x86_avx2
+
+func keccakFx4*(a, b, c, d: var array[25, uint64]) =
+  ## `keccakF` of four states: the same as `keccakF` on each.
+  ## - x86-64 with AVX2: all four at once, in 256-bit registers.
+  ## - Elsewhere: `keccakFx2(a, b)`, then `keccakFx2(c, d)`.
+  ##   Apple silicon permutes each pair at once.
+  ## - `d` may be `c`: it is then permuted once,
+  ##   so three states can pass the last one twice.
+  when useAvx2:
+    if hasAvx2():
+      keccakFx4Avx2(a, b, c, d)
+      return
+
+  keccakFx2(a, b)
+  keccakFx2(c, d)
+
 type
   KeccakXkcpCtx* = object
     state: array[25, uint64]
