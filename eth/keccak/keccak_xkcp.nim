@@ -100,7 +100,10 @@ template keccakRound(src, dst, c, d: untyped, rc: uint64) =
 
   dst[0] = dst[0] xor rc
 
-func keccakF(state: var array[25, uint64]) =
+func keccakF*(state: var array[25, uint64]) =
+  ## The Keccak-f[1600] permutation, in place.
+  ## - Lane `x + 5*y` holds A[x, y].
+  ## - A sponge XORs input bytes `8*i ..< 8*i + 8` into lane `i`, little-endian.
   var
     a {.noinit.}: array[25, uint64]
     e {.noinit.}: array[25, uint64]
@@ -116,6 +119,71 @@ func keccakF(state: var array[25, uint64]) =
     r += 2
 
   state = a
+
+const
+  keccakSha3* {.booldefine.} = true
+    ## `keccakFx2` with ARM64's SHA3 instructions, on CPUs that have them.
+    ## `-d:keccakSha3=false`: one state after the other, as on other targets.
+  useSha3 = keccakSha3 and defined(arm64) and (defined(macosx) or defined(linux))
+
+when useSha3:
+  import ./keccak_arm64_sha3
+
+  when defined(macosx):
+    const sha3Supported = true # every Apple silicon Mac
+  else:
+    # What Linux reports, read once at startup. Checked here because
+    # `keccak_arm64_sha3` is compiled for SHA3: nothing in it runs on other CPUs.
+    proc getauxval(kind: culong): culong {.importc, header: "<sys/auxv.h>".}
+    let sha3Supported = (getauxval(16) and (1 shl 17)) != 0 # AT_HWCAP: HWCAP_SHA3
+else:
+  const sha3Supported = false # no SHA3 code in this build
+
+  template keccakFx2Sha3(a, b: untyped) =
+    discard # never called: `sha3Supported` is false
+
+func hasSha3*(): bool =
+  ## Whether `keccakFx2` uses ARM64's SHA3 instructions on this CPU
+  {.cast(noSideEffect).}:
+    sha3Supported # set once, at startup
+
+func keccakFx2*(a, b: var array[25, uint64]) =
+  ## `keccakF` of two states: the same as `keccakF(a)` and `keccakF(b)`.
+  ## - ARM64 CPUs with SHA3: both at once,
+  ##   in NEON registers, for about twice the throughput.
+  ## - Elsewhere: one after the other.
+  ## - `a` and `b` may be the same state: it is then permuted once,
+  ##   so an odd number of states can pass the last one twice.
+  if hasSha3():
+    keccakFx2Sha3(a, b)
+  else:
+    keccakF(a)
+    if b.addr != a.addr:
+      keccakF(b)
+
+const
+  keccakAvx2* {.booldefine.} = true
+    ## `keccakFx4` with AVX2, on x86-64 CPUs that have it (checked at run time).
+    ## `-d:keccakAvx2=false`: two `keccakFx2`, as on other targets.
+  useAvx2 = keccakAvx2 and defined(amd64) and (defined(gcc) or defined(clang))
+
+when useAvx2:
+  import ./keccak_x86_avx2
+
+func keccakFx4*(a, b, c, d: var array[25, uint64]) =
+  ## `keccakF` of four states: the same as `keccakF` on each.
+  ## - x86-64 with AVX2: all four at once, in 256-bit registers.
+  ## - Elsewhere: `keccakFx2(a, b)`, then `keccakFx2(c, d)`.
+  ##   ARM64 with SHA3 permutes each pair at once.
+  ## - `d` may be `c`: it is then permuted once,
+  ##   so three states can pass the last one twice.
+  when useAvx2:
+    if hasAvx2():
+      keccakFx4Avx2(a, b, c, d)
+      return
+
+  keccakFx2(a, b)
+  keccakFx2(c, d)
 
 type
   KeccakXkcpCtx* = object

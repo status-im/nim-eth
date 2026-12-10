@@ -197,3 +197,77 @@ suite "Keccak256":
       for i in 0 ..< 32:
         data[i] = byte(rng.rand(0 .. 255))
       check hashEthHashes(data) == hashNimcrypto(data)
+
+suite "Keccak-f[1600] permutation":
+  test "the permutation of the zero state is the Keccak Team's known answer":
+    # KeccakF-1600-IntermediateValues.txt, lane x + 5y holding A[x, y]
+    const expected = [
+      0xf1258f7940e1dde7'u64, 0x84d5ccf933c0478a'u64, 0xd598261ea65aa9ee'u64,
+      0xbd1547306f80494d'u64, 0x8b284e056253d057'u64, 0xff97a42d7f8e6fd4'u64,
+      0x90fee5a0a44647c4'u64, 0x8c5bda0cd6192e76'u64, 0xad30a6f71b19059c'u64,
+      0x30935ab7d08ffc64'u64, 0xeb5aa93f2317d635'u64, 0xa9a6e6260d712103'u64,
+      0x81a57c16dbcf555f'u64, 0x43b831cd0347c826'u64, 0x01f22f1a11a5569f'u64,
+      0x05e5635a21d9ae61'u64, 0x64befef28cc970f2'u64, 0x613670957bc46611'u64,
+      0xb87c5a554fd00ecb'u64, 0x8c3ee88a1ccf32c8'u64, 0x940c7922ae3a2614'u64,
+      0x1841f924a2c509e4'u64, 0x16f53526e70465c2'u64, 0x75f644e97f30a13b'u64,
+      0xeaf1ff7b5ceca249'u64,
+    ]
+    var s: array[25, uint64]
+    keccakF(s)
+    check s == expected
+    var a, b: array[25, uint64]
+    keccakFx2(a, b)
+    check a == expected
+    check b == expected
+    var c, d, e, f: array[25, uint64]
+    keccakFx4(c, d, e, f)
+    check [c, d, e, f] == [expected, expected, expected, expected]
+
+  test "keccakFx2 permutes both states as keccakF does":
+    var rng = initRand(keccakFuzzSeed + 3)
+    for _ in 0 ..< 1000:
+      var a, b: array[25, uint64]
+      for i in 0 ..< 25:
+        a[i] = rng.next()
+        b[i] = rng.next()
+      var
+        expectedA = a
+        expectedB = b
+      keccakF(expectedA)
+      keccakF(expectedB)
+      keccakFx2(a, b)
+      check a == expectedA
+      check b == expectedB
+
+  test "keccakFx2 permutes the same state, passed twice, once":
+    var s, expected: array[25, uint64]
+    for i in 0 ..< 25:
+      s[i] = uint64(i) * 0x9E3779B97F4A7C15'u64
+    expected = s
+    keccakF(expected)
+    keccakFx2(s, s)
+    check s == expected
+
+  test "keccakFx4 permutes the four states as keccakF does":
+    var rng = initRand(keccakFuzzSeed + 4)
+    for _ in 0 ..< 1000:
+      var states: array[4, array[25, uint64]]
+      for k in 0 ..< 4:
+        for i in 0 ..< 25:
+          states[k][i] = rng.next()
+      var expected = states
+      for k in 0 ..< 4:
+        keccakF(expected[k])
+      keccakFx4(states[0], states[1], states[2], states[3])
+      check states == expected
+
+  test "keccakFx4 permutes a last state, passed twice, once":
+    var states, expected: array[3, array[25, uint64]]
+    for k in 0 ..< 3:
+      for i in 0 ..< 25:
+        states[k][i] = uint64(25 * k + i) * 0x9E3779B97F4A7C15'u64
+    expected = states
+    for k in 0 ..< 3:
+      keccakF(expected[k])
+    keccakFx4(states[0], states[1], states[2], states[2])
+    check states == expected
