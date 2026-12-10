@@ -113,13 +113,12 @@ proc append*(w: var RlpWriter, x: TransactionFrame) =
   w.append(x.data)
 
 proc appendTxEip8141(w: var RlpWriter, tx: Transaction) =
-  w.startList(8)
+  w.startList(7)
   w.append(tx.chainId)
   w.append(tx.nonceKeys)
   w.append(tx.nonceSeq)
   w.append(tx.sender)
   w.append(tx.frames)
-  w.append(tx.signatures)
   block:
     w.startList(2)
     w.append(tx.maxFeePerGas)
@@ -226,39 +225,14 @@ proc rlpEncodeEip7702(w: var RlpWriter, tx: Transaction) =
   w.append(tx.accessList)
   w.append(tx.authorizationList)
 
-func findOffset(data: openArray[byte]): int =
-  for i, c in data:
-    if c != 0.byte:
-      return i
-  doAssert(false, "unreachable code")
-
-proc appendSignature(w: var RlpWriter, sig: FrameSignature) =
-  w.startList(4)
-  w.append(sig.scheme)
-  w.append(sig.signer)
-  w.append(sig.msg)
-  if sig.msg.len == 0 and sig.signature.len > 0:
-    let
-      length = sig.signature.len.uint64.toBytesBE
-      offset = length.findOffset()
-    w.append(length.toOpenArray(offset, length.len-1))
-  else:
-    w.append(sig.signature)
-
-proc appendSignatures(w: var RlpWriter, sigs: openArray[FrameSignature]) =
-  w.startList(sigs.len)
-  for sig in sigs:
-    w.appendSignature(sig)
-
 proc rlpEncodeEip8141(w: var RlpWriter, tx: Transaction) =
   w.appendDetached(uint8(TxEip8141))
-  w.startList(8)
+  w.startList(7)
   w.append(tx.chainId)
   w.append(tx.nonceKeys)
   w.append(tx.nonceSeq)
   w.append(tx.sender)
   w.append(tx.frames)
-  w.appendSignatures(tx.signatures)
   block:
     w.startList(2)
     w.append(tx.maxFeePerGas)
@@ -441,7 +415,6 @@ proc readTxEip8141(rlp: var Rlp, tx: var Transaction) {.raises: [RlpError].} =
     rlp.read(tx.nonceSeq)
     rlp.read(tx.sender)
     rlp.read(tx.frames)
-    rlp.read(tx.signatures)
     rlp.consumeList:
       rlp.read(tx.maxFeePerGas)
       rlp.read(tx.maxPriorityFeePerGas)
