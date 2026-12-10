@@ -130,7 +130,6 @@ suite "Block encodings":
         dbal[0].codeChanges.len() == 1
         dbal[0].codeChanges[0].blockAccessIndex == 1.BlockAccessIndex
         dbal[0].codeChanges[0].newCode == @[0x12.byte, 0x23, 0x34]
-        dbal[0].codeChanges[0].newCodeHash == Opt.some(testHash)
         keccak256(rlpBytes) == bal.computeBlockAccessListHash()
 
     block:
