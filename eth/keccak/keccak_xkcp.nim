@@ -162,21 +162,36 @@ func keccakFx2*(a, b: var array[25, uint64]) =
       keccakF(b)
 
 const
+  keccakAvx512* {.booldefine.} = true
+    ## `keccakFx4` with AVX-512, on x86-64 CPUs that have it (checked at run time).
+    ## `-d:keccakAvx512=false`: never AVX-512.
   keccakAvx2* {.booldefine.} = true
     ## `keccakFx4` with AVX2, on x86-64 CPUs that have it (checked at run time).
-    ## `-d:keccakAvx2=false`: two `keccakFx2`, as on other targets.
-  useAvx2 = keccakAvx2 and defined(amd64) and (defined(gcc) or defined(clang))
+    ## `-d:keccakAvx2=false`: never AVX2.
+  x86Simd = defined(amd64) and (defined(gcc) or defined(clang))
+  useAvx512 = keccakAvx512 and x86Simd
+  useAvx2 = keccakAvx2 and x86Simd
+
+when useAvx512:
+  import ./keccak_x86_avx512
 
 when useAvx2:
   import ./keccak_x86_avx2
 
 func keccakFx4*(a, b, c, d: var array[25, uint64]) =
   ## `keccakF` of four states: the same as `keccakF` on each.
+  ## - x86-64 with AVX-512: all four at once, with its one-instruction
+  ##   rotations and three-input logic.
   ## - x86-64 with AVX2: all four at once, in 256-bit registers.
   ## - Elsewhere: `keccakFx2(a, b)`, then `keccakFx2(c, d)`.
   ##   ARM64 with SHA3 permutes each pair at once.
   ## - `d` may be `c`: it is then permuted once,
   ##   so three states can pass the last one twice.
+  when useAvx512:
+    if hasAvx512():
+      keccakFx4Avx512(a, b, c, d)
+      return
+
   when useAvx2:
     if hasAvx2():
       keccakFx4Avx2(a, b, c, d)

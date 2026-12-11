@@ -42,6 +42,33 @@ import ../../eth/keccak/keccak {.all.}
 const
   keccakFuzzSeed {.intdefine.} = 0x5EED
   keccakFuzzRounds {.intdefine.} = 50_000
+  x86Simd = defined(amd64) and (defined(gcc) or defined(clang))
+
+when x86Simd:
+  # `keccakFx4` picks one; the tests call each the CPU has
+  import
+    ../../eth/keccak/keccak_x86_avx2,
+    ../../eth/keccak/keccak_x86_avx512
+
+  template checkFx4(fx4: untyped, seed: int) =
+    ## `fx4` against `keccakF`: random states, and the last of three passed twice
+    var rng = initRand(seed)
+    for _ in 0 ..< 1000:
+      var states: array[4, array[25, uint64]]
+      for k in 0 ..< 4:
+        for i in 0 ..< 25:
+          states[k][i] = rng.next()
+      var expected = states
+      for k in 0 ..< 4:
+        keccakF(expected[k])
+
+      var four = states
+      fx4(four[0], four[1], four[2], four[3])
+      check four == expected
+
+      var three = states
+      fx4(three[0], three[1], three[2], three[2])
+      check three[0 .. 2] == expected[0 .. 2]
 
 func hashXkcp(data: openArray[byte]): array[32, byte] =
   keccak256Xkcp(data, result)
@@ -271,3 +298,21 @@ suite "Keccak-f[1600] permutation":
       keccakF(expected[k])
     keccakFx4(states[0], states[1], states[2], states[2])
     check states == expected
+
+  test "keccakFx4Avx512 on its own: as keccakF, on CPUs with AVX-512":
+    when x86Simd:
+      if hasAvx512():
+        checkFx4(keccakFx4Avx512, keccakFuzzSeed + 5)
+      else:
+        skip()
+    else:
+      skip()
+
+  test "keccakFx4Avx2 on its own: as keccakF, on CPUs with AVX2":
+    when x86Simd:
+      if hasAvx2():
+        checkFx4(keccakFx4Avx2, keccakFuzzSeed + 6)
+      else:
+        skip()
+    else:
+      skip()
