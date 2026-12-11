@@ -175,7 +175,7 @@ func keccakFx4*(a, b, c, d: var array[25, uint64]) =
   ## - x86-64 with AVX2: all four at once, in 256-bit registers.
   ## - Elsewhere: `keccakFx2(a, b)`, then `keccakFx2(c, d)`.
   ##   ARM64 with SHA3 permutes each pair at once.
-  ## - `d` may be `c`: it is then permuted once,
+  ## - States may repeat: each distinct one is permuted once,
   ##   so three states can pass the last one twice.
   when useAvx2:
     if hasAvx2():
@@ -183,7 +183,17 @@ func keccakFx4*(a, b, c, d: var array[25, uint64]) =
       return
 
   keccakFx2(a, b)
-  keccakFx2(c, d)
+
+  # Skip states the first pair permuted, as the AVX2 path does
+  let
+    newC = c.addr != a.addr and c.addr != b.addr
+    newD = d.addr != a.addr and d.addr != b.addr
+  if newC and newD:
+    keccakFx2(c, d)
+  elif newC:
+    keccakFx2(c, c)
+  elif newD:
+    keccakFx2(d, d)
 
 type
   KeccakXkcpCtx* = object

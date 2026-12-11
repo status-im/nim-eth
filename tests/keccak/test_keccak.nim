@@ -261,13 +261,25 @@ suite "Keccak-f[1600] permutation":
       keccakFx4(states[0], states[1], states[2], states[3])
       check states == expected
 
-  test "keccakFx4 permutes a last state, passed twice, once":
-    var states, expected: array[3, array[25, uint64]]
-    for k in 0 ..< 3:
-      for i in 0 ..< 25:
-        states[k][i] = uint64(25 * k + i) * 0x9E3779B97F4A7C15'u64
-    expected = states
-    for k in 0 ..< 3:
-      keccakF(expected[k])
-    keccakFx4(states[0], states[1], states[2], states[2])
-    check states == expected
+  test "keccakFx4 permutes each distinct state once, however they repeat":
+    # All 256 ways to pick its four arguments from four states
+    var rng = initRand(keccakFuzzSeed + 5)
+    for picks in 0 ..< 256:
+      let
+        p0 = picks and 3
+        p1 = (picks shr 2) and 3
+        p2 = (picks shr 4) and 3
+        p3 = (picks shr 6) and 3
+
+      var states: array[4, array[25, uint64]]
+      for k in 0 ..< 4:
+        for i in 0 ..< 25:
+          states[k][i] = rng.next()
+
+      var expected = states
+      for k in 0 ..< 4:
+        if k in [p0, p1, p2, p3]:
+          keccakF(expected[k])
+
+      keccakFx4(states[p0], states[p1], states[p2], states[p3])
+      check states == expected
