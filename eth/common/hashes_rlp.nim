@@ -7,7 +7,7 @@
 
 {.push raises: [].}
 
-import "."/hashes, ../rlp
+import ./hashes, ../rlp
 
 export hashes, rlp
 
@@ -16,3 +16,9 @@ proc read*(rlp: var Rlp, T: type Hash32): Hash32 {.raises: [RlpError].} =
 
 proc append*(rlpWriter: var RlpWriter, a: Hash32) =
   rlpWriter.append(a.data)
+
+proc append*(w: var RlpBufWriter, a: Hash32) =
+  w.append(a.data)
+
+template maxLen*(_: type RlpBuf, _: type Hash32): int =
+  33 # 1 length prefix + 32 data bytes

@@ -9,7 +9,7 @@
 {.used.}
 
 import
-  ../../eth/[rlp, common],
+  ../../eth/[rlp, common/eth_types_rlp],
   unittest2,
   times,
   std/[os, strutils],

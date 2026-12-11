@@ -55,6 +55,23 @@ type
     points: array[2, InitPoint]
     more: seq[InitPoint]
 
+  Marked = object
+    ## A type that declares `isRlpObject` to suppress the diagnostic.
+    x: uint64
+    y: string
+  Unmarked = object
+    ## A type that does not declare `isRlpObject` to suppress the diagnostic.
+    x: uint64
+    y: string
+
+func isRlpObject(
+    T: type[
+      Transaction | Point | Segment | Foo | Bar | CustomSerialized | TrailingWithIgnored |
+        InitPoint | InitSegment | InitPath | Marked
+    ]
+): bool =
+  true
+
 proc append*(rlpWriter: var RlpWriter, holder: CustomSerialized, f: Foo) =
   rlpWriter.startList(3)
   rlpWriter.append(f.x)
@@ -170,7 +187,6 @@ proc suite() =
       type Versioned = object
         version: uint64
         payload: string
-
       proc read(rlp: var Rlp, T: type Versioned): T {.raises: [RlpError].} =
         rlp.tryEnterList()
         T(version: rlp.read(uint64), payload: "custom " & rlp.read(string))
@@ -182,5 +198,18 @@ proc suite() =
       r = rlpFromBytes(encode(1'u64) & encode("x"))
       check r.readRecordType(Versioned, false) ==
         Versioned(version: 1, payload: "x")
+
+    test "isRlpObject suppresses diagnostic for marked types":
+      var m = Marked(x: 42, y: "hello")
+      var bytes = encode(m)
+      var m2 = bytes.decode(Marked)
+      check:
+        m2.x == 42
+        m2.y == "hello"
+
+    test "isRlpObject defaults to false for unmarked types":
+      check:
+        isRlpObject(Marked) == true
+        isRlpObject(Unmarked) == false
 
 suite()

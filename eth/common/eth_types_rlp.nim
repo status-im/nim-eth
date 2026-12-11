@@ -8,14 +8,14 @@
 
 import
   ./[
-    accounts_rlp, addresses_rlp, base_rlp, block_access_lists_rlp, eth_types,
-    hashes_rlp, headers_rlp, receipts_rlp, times_rlp, transactions_rlp,
+    accounts_rlp, addresses_rlp, base_rlp, block_access_lists_rlp, blocks_rlp,
+    eth_types, hashes_rlp, headers_rlp, receipts_rlp, times_rlp, transactions_rlp,
   ],
   ../rlp
 
 export
-  accounts_rlp, addresses_rlp, base_rlp, block_access_lists_rlp, eth_types, hashes_rlp,
-  headers_rlp, receipts_rlp, times_rlp, transactions_rlp, rlp
+  accounts_rlp, addresses_rlp, base_rlp, block_access_lists_rlp, blocks_rlp, eth_types,
+  hashes_rlp, headers_rlp, receipts_rlp, times_rlp, transactions_rlp, rlp
 
 export computeRlpHash
 
@@ -25,6 +25,18 @@ proc append*(rlpWriter: var RlpWriter, value: BlockHashOrNumber) =
     rlpWriter.append(value.hash)
   else:
     rlpWriter.append(value.number)
+
+proc append*(w: var RlpBufWriter, value: BlockHashOrNumber) =
+  case value.isHash
+  of true:
+    w.append(value.hash)
+  else:
+    w.append(value.number)
+
+template maxLen*(_: type RlpBuf, _: type BlockHashOrNumber): int =
+  # encoded as a blob (the hash or the number), not a list of fields - hash is
+  # the upper bound
+  33
 
 proc read*(rlp: var Rlp, T: type BlockHashOrNumber): T {.raises: [RlpError].} =
   if rlp.blobLen == 32:

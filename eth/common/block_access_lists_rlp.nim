@@ -25,3 +25,5 @@ func decode*(T: type BlockAccessList, bytes: openArray[byte]): Result[T, string]
     ok(rlp.decode(bytes, T))
   except RlpError as e:
     err(e.msg)
+
+template isRlpObject*(T: type BlockAccessList): bool = true

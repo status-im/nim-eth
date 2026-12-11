@@ -8,12 +8,9 @@
 {.push raises: [], gcsafe.}
 
 import
-  ./[
-    addresses_rlp, base_rlp, blocks, hashes_rlp, headers_rlp,
-    transactions_rlp,
-  ],
-  ../rlp
+  ./[addresses_rlp, base_rlp, blocks, hashes_rlp, headers_rlp, transactions_rlp], ../rlp
 
-export
-  addresses_rlp, base_rlp, blocks, hashes_rlp, headers_rlp,
-  transactions_rlp, rlp
+export addresses_rlp, base_rlp, blocks, hashes_rlp, headers_rlp, transactions_rlp, rlp
+
+template isRlpObject*(T: type[Withdrawal | BlockBody | Block]): bool =
+  true

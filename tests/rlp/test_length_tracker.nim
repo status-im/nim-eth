@@ -10,7 +10,7 @@
 
 import
   std/random,
-  ../../eth/[rlp, common],
+  ../../eth/[rlp, common/eth_types_rlp],
   unittest2
 
 proc encodeDirect[T](v: T): seq[byte] =

@@ -18,6 +18,32 @@ template rlpCustomSerialization*() {.pragma.}
   ## use of custom `read` and `append` overloads that also take
   ## a reference to the object holding the field.
 
+template isRlpObject*(T: type): bool =
+  ## Extension point for marking a type as a known RLP object whose object
+  ## declaration in Nim matches its RLP serialization - fields are of the
+  ## right type and in the right order.
+  ##
+  ## An overload of this helper should be provided for any object type that
+  ## does not override `append` (and `maxLen` where applicable), that is used
+  ## with the RLP library.
+  false
+
+template rlpObjectDiag*(T: type) =
+  ## Emits a diagnostic when `T` is encoded with the generic field encoder
+  ## but `isRlpObject(T)` has not been declared.
+  ##
+  ## The `isRlpObject(T)` expression is resolved at the call site (where user
+  ## overloads are visible) rather than in this template's own scope.
+  mixin isRlpObject
+  when not isRlpObject(T):
+    {.
+      warning:
+        "RLP object '" & $T & "' is encoded with the generic field " &
+        "encoder. If it has a custom RLP serializer, make sure the file " &
+        "defining it is imported, or declare 'isRlpObject(" & $T & ")' " &
+        "to acknowledge the encoding."
+    .}
+
 template enumerateRlpFields*[T](x: T, op: untyped) =
   type RecordType {.used.} = type x
   for fieldName, field in fieldPairs(x):

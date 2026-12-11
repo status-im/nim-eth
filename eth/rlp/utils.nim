@@ -7,7 +7,7 @@
 
 {.push raises: [].}
 
-import std/bitops, ./priv/defs
+import std/bitops, ./priv/defs, pkg/results, ./object_serialization
 
 func bytesNeeded*(num: SomeUnsignedInt): int {.inline.} =
   # Number of non-zero bytes in the big endian encoding
@@ -34,3 +34,33 @@ func prefixLength*(dataLen: int): int {.inline.} =
     # the length of the encoded length is added to marker prefix
     else:
       int(uint64(dataLen).bytesNeeded) + 1
+
+func countOptionalFields*(T: type): int =
+  mixin enumerateRlpFieldTypes
+
+  # closure signature matches the one in object_serialization.nim
+  template op(RT, fN, FieldType) {.used.} =
+    when FieldType is Opt:
+      inc result
+    else: # this will count only optional fields at the end
+      result = 0
+
+  enumerateRlpFieldTypes(T, op)
+
+proc validateOptionalFields*(obj: object | tuple) =
+  ## Trailing optional fields are encoded by omission, so a present optional
+  ## field requires all trailing optional fields before it to be present.
+  mixin enumerateRlpFields
+
+  var missing: cstring = nil
+
+  template op(RT, fN, f) {.used.} =
+    when f is Opt:
+      if f.isSome:
+        doAssert missing == nil, $missing & " expected"
+      elif missing == nil:
+        missing = cstring(fN)
+    else:
+      doAssert missing == nil, $missing & " expected"
+
+  enumerateRlpFields(obj, op)

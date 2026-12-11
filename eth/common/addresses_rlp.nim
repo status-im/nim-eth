@@ -17,3 +17,10 @@ proc read*[T: Address](rlp: var Rlp, _: type T): T {.raises: [RlpError].} =
 proc append*(w: var RlpWriter, val: Address) =
   mixin append
   w.append(val.data())
+
+proc append*(w: var RlpBufWriter, val: Address) =
+  mixin append
+  w.append(val.data())
+
+template maxLen*(_: type RlpBuf, _: type Address): int =
+  21 # 1 length prefix + 20 data bytes
