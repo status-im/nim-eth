@@ -10,3 +10,5 @@
 import ./[headers, base_rlp, times_rlp], ../rlp
 
 export headers, base_rlp, times_rlp, rlp
+
+template isRlpObject*(_: type Header): bool = true

@@ -23,6 +23,9 @@
 ##   encode    `rlp.encode` - length tracker pass + two-pass writer
 ##   hash      `computeRlpHash` - length tracker pass + hash writer
 ##   keccak    `keccak256(rlp.encode(v))`, the alternative to `hash`
+##   bufencode `RlpBuf.encode` - length bookkeeping pass + buffered write pass
+##   bufhash   `RlpBuf.computeHash` - length bookkeeping pass + streaming
+##             keccak
 ##   length    `getEncodedLength` - length tracker pass only
 ##   default   `initRlpWriter`/`initRlpList` + `finish` - the single-pass
 ##             writer that shifts list payloads to fit their prefix
@@ -40,7 +43,7 @@
 
 import
   std/[algorithm, monotimes, os, strformat, strutils, times],
-  stew/io2,
+  stew/[arraybuf, io2],
   ../../eth/common/[eth_types_rlp, transactions_rlp, receipts_rlp],
   ../../eth/trie/ordered_trie
 
@@ -54,7 +57,7 @@ type
 
 const
   Samples = 7
-  MinSampleTime = initDuration(milliseconds = 20)
+  MinSampleTime = initDuration(milliseconds = 100)
 
 var sink: uint64
 
@@ -63,6 +66,9 @@ func digest(v: openArray[byte]): uint64 =
 
 func digest(v: Hash32): uint64 =
   uint64(v.data[0])
+
+func digest(v: ArrayBuf): uint64 =
+  digest(v.data())
 
 # Deterministic, non-zero filler so that no field gets a short encoding by
 # accident (and so that integers are canonical).
@@ -223,6 +229,31 @@ template hashCase(label: string, value: untyped): Case =
       digest(computeRlpHash(v)),
   )
 
+template bufencodeCase(label: string, value: untyped): Case =
+  let v = value
+  doAssert (block:
+    let enc = RlpBuf.encode(v)
+    when enc is ArrayBuf:
+      enc.data()
+    else:
+      enc) == rlp.encode(v), label
+  Case(
+    name: "bufencode " & label,
+    bytes: rlp.encode(v).len,
+    run: proc(): uint64 {.closure, raises: [].} =
+      digest(RlpBuf.encode(v)),
+  )
+
+template bufhashCase(label: string, value: untyped): Case =
+  let v = value
+  doAssert RlpBuf.computeHash(v) == computeRlpHash(v), label
+  Case(
+    name: "bufhash " & label,
+    bytes: rlp.encode(v).len,
+    run: proc(): uint64 {.closure, raises: [].} =
+      digest(RlpBuf.computeHash(v)),
+  )
+
 template keccakCase(label: string, value: untyped): Case =
   let v = value
   Case(
@@ -350,6 +381,19 @@ proc cases(): seq[Case] {.raises: [RlpError].} =
   result.add keccakCase("Transaction (EIP-1559)", eip1559Tx(1))
   result.add hashCase("Receipt (EIP-1559)", receipt(1))
   result.add keccakCase("Receipt (EIP-1559)", receipt(1))
+
+  # RlpBuf - length bookkeeping pass + single buffered/streaming write pass
+  result.add bufencodeCase("Account", account())
+  result.add bufencodeCase("Header (Prague)", header)
+  result.add bufencodeCase("Transaction (legacy)", legacyTx(1))
+  result.add bufencodeCase("Transaction (EIP-1559)", eip1559Tx(1))
+  result.add bufencodeCase("Receipt (EIP-1559)", receipt(1))
+  result.add bufhashCase("Account", account())
+  result.add bufhashCase("Header (Prague)", header)
+  result.add bufhashCase("Transaction (legacy)", legacyTx(1))
+  result.add bufhashCase("Transaction (EIP-1559)", eip1559Tx(1))
+  result.add bufhashCase("Receipt (EIP-1559)", receipt(1))
+
   result.add Case(
     name: "hash chain txs x11264",
     bytes: (block:

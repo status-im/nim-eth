@@ -16,3 +16,10 @@ proc read*(rlp: var Rlp, T: type EthTime): T {.raises: [RlpError].} =
 
 proc append*(rlpWriter: var RlpWriter, t: EthTime) {.inline.} =
   rlpWriter.append(t.uint64)
+
+proc append*(w: var RlpBufWriter, t: EthTime) {.inline.} =
+  w.append(t.uint64)
+
+template maxLen*(_: type RlpBuf, _: type EthTime): int =
+  # encoded as a uint64
+  9

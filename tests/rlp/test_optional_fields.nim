@@ -26,6 +26,9 @@ type ObjectWithOptionals = object
   m* : Opt[uint64] # should count this as an optional
   n* : Opt[uint64] # should count this as an optional
 
+template isRlpObject*(_: type ObjectWithOptionals): bool =
+  true
+
 var 
   objWithEmptyOptional: ObjectWithOptionals
   objWithNonEmptyOptional: ObjectWithOptionals
