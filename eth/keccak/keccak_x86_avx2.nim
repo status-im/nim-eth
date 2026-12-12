@@ -14,6 +14,7 @@
 ## - AVX2 has no 64-bit rotation: a rotation is two shifts and an OR.
 ## - Loading and storing transpose 4x4 blocks of lanes: callers keep their
 ##   states as `array[25, uint64]`.
+## - `keccak_x86_avx512` shares the loading, the storing and the constants.
 ##
 ## Where: x86-64 with AVX2 (Intel since Haswell, AMD since Zen).
 ## - `hasAvx2` checks the CPU at run time.
@@ -40,17 +41,18 @@ func hasAvx2*(): bool =
 
 {.pragma: avx2, importc, cdecl, header: "<immintrin.h>".}
 
-type M256 {.importc: "__m256i", header: "<immintrin.h>", bycopy.} = object
+type M256* {.importc: "__m256i", header: "<immintrin.h>", bycopy.} = object
+  ## Four 64-bit lanes
 
 func loadu(p: ptr M256): M256 {.avx2, importc: "_mm256_loadu_si256".}
 func storeu(p: ptr M256, v: M256) {.avx2, importc: "_mm256_storeu_si256".}
-func `xor`(a, b: M256): M256 {.avx2, importc: "_mm256_xor_si256".}
+func `xor`*(a, b: M256): M256 {.avx2, importc: "_mm256_xor_si256".}
 func `or`(a, b: M256): M256 {.avx2, importc: "_mm256_or_si256".}
 func andnot(a, b: M256): M256 {.avx2, importc: "_mm256_andnot_si256".}
   ## (not a) and b
 func slli(a: M256, n: cint): M256 {.avx2, importc: "_mm256_slli_epi64".}
 func srli(a: M256, n: cint): M256 {.avx2, importc: "_mm256_srli_epi64".}
-func broadcast(x: uint64): M256 {.avx2, importc: "_mm256_set1_epi64x".}
+func broadcast*(x: uint64): M256 {.avx2, importc: "_mm256_set1_epi64x".}
 func setLanes(e3, e2, e1, e0: uint64): M256 {.avx2, importc: "_mm256_set_epi64x".}
   ## [e0, e1, e2, e3], e0 lowest
 func unpackLo(a, b: M256): M256 {.avx2, importc: "_mm256_unpacklo_epi64".}
@@ -65,7 +67,7 @@ func permute2x128(
 # Constants
 # ----------------------------------------------------------------------
 
-const RoundConstants: array[24, uint64] = [
+const RoundConstants*: array[24, uint64] = [
   0x0000000000000001'u64, 0x0000000000008082'u64, 0x800000000000808a'u64,
   0x8000000080008000'u64, 0x000000000000808b'u64, 0x0000000080000001'u64,
   0x8000000080008081'u64, 0x8000000000008009'u64, 0x000000000000008a'u64,
@@ -154,6 +156,28 @@ template lanes(state: var array[25, uint64], i: int): ptr M256 =
   ## Lanes i ..< i + 4 of `state`
   cast[ptr M256](state[i].addr)
 
+template loadStates*(a, s0, s1, s2, s3: untyped) =
+  ## Lane i of the four states into `a[i]`: lanes in groups of four,
+  ## transposed, then the last lane
+  for i in countup(0, 20, 4):
+    (a[i], a[i + 1], a[i + 2], a[i + 3]) = transpose(
+      loadu(lanes(s0, i)), loadu(lanes(s1, i)), loadu(lanes(s2, i)), loadu(lanes(s3, i))
+    )
+  a[24] = setLanes(s3[24], s2[24], s1[24], s0[24])
+
+template storeStates*(a, s0, s1, s2, s3: untyped) =
+  ## `loadStates` undone: `a[i]` back into lane i of the four states
+  for i in countup(0, 20, 4):
+    let (r0, r1, r2, r3) = transpose(a[i], a[i + 1], a[i + 2], a[i + 3])
+    storeu(lanes(s0, i), r0)
+    storeu(lanes(s1, i), r1)
+    storeu(lanes(s2, i), r2)
+    storeu(lanes(s3, i), r3)
+
+  var last {.noinit.}: array[4, uint64]
+  storeu(cast[ptr M256](last[0].addr), a[24])
+  (s0[24], s1[24], s2[24], s3[24]) = (last[0], last[1], last[2], last[3])
+
 # The permutation
 # ----------------------------------------------------------------------
 
@@ -171,12 +195,7 @@ func keccakFx4Avx2*(
     c {.noinit.}: array[5, M256]
     d {.noinit.}: array[5, M256]
 
-  # Load: lanes in groups of four, transposed into one register per lane
-  for i in countup(0, 20, 4):
-    (a[i], a[i + 1], a[i + 2], a[i + 3]) = transpose(
-      loadu(lanes(s0, i)), loadu(lanes(s1, i)), loadu(lanes(s2, i)), loadu(lanes(s3, i))
-    )
-  a[24] = setLanes(s3[24], s2[24], s1[24], s0[24])
+  loadStates(a, s0, s1, s2, s3)
 
   var r = 0
   while r < 24:
@@ -184,14 +203,4 @@ func keccakFx4Avx2*(
     keccakRound(e, a, c, d, RoundConstants[r + 1])
     r += 2
 
-  # Store: transposed back
-  for i in countup(0, 20, 4):
-    let (r0, r1, r2, r3) = transpose(a[i], a[i + 1], a[i + 2], a[i + 3])
-    storeu(lanes(s0, i), r0)
-    storeu(lanes(s1, i), r1)
-    storeu(lanes(s2, i), r2)
-    storeu(lanes(s3, i), r3)
-
-  var last {.noinit.}: array[4, uint64]
-  storeu(cast[ptr M256](last[0].addr), a[24])
-  (s0[24], s1[24], s2[24], s3[24]) = (last[0], last[1], last[2], last[3])
+  storeStates(a, s0, s1, s2, s3)

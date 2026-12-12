@@ -30,8 +30,11 @@ import
   unittest2,
   stew/byteutils,
   nimcrypto/keccak as ncrypto,
-  ../../eth/common/hashes,
-  ../../eth/keccak/keccak_xkcp
+  ../../eth/common/hashes
+
+# `{.all.}` for `keccakFPlain`, the reference for the SIMD paths: on CPUs
+# with AVX-512, `keccakF` is one of them
+import ../../eth/keccak/keccak_xkcp {.all.}
 
 # `{.all.}` for MAX_CACHED_INPUT_LEN, which the fuzz length distribution below
 # straddles deliberately. It is private to the module, and `{.all.}` neither
@@ -42,6 +45,33 @@ import ../../eth/keccak/keccak {.all.}
 const
   keccakFuzzSeed {.intdefine.} = 0x5EED
   keccakFuzzRounds {.intdefine.} = 50_000
+  x86Simd = defined(amd64) and (defined(gcc) or defined(clang))
+
+when x86Simd:
+  # `keccakFx4` picks one; the tests call each the CPU has
+  import
+    ../../eth/keccak/keccak_x86_avx2,
+    ../../eth/keccak/keccak_x86_avx512
+
+  template checkFx4(fx4: untyped, seed: int) =
+    ## `fx4` against plain code: random states, and the last of three passed twice
+    var rng = initRand(seed)
+    for _ in 0 ..< 1000:
+      var states: array[4, array[25, uint64]]
+      for k in 0 ..< 4:
+        for i in 0 ..< 25:
+          states[k][i] = rng.next()
+      var expected = states
+      for k in 0 ..< 4:
+        keccakFPlain(expected[k])
+
+      var four = states
+      fx4(four[0], four[1], four[2], four[3])
+      check four == expected
+
+      var three = states
+      fx4(three[0], three[1], three[2], three[2])
+      check three[0 .. 2] == expected[0 .. 2]
 
 func hashXkcp(data: openArray[byte]): array[32, byte] =
   keccak256Xkcp(data, result)
@@ -283,3 +313,39 @@ suite "Keccak-f[1600] permutation":
 
       keccakFx4(states[p0], states[p1], states[p2], states[p3])
       check states == expected
+
+  test "keccakFAvx512 on its own: as plain code, on CPUs with AVX-512":
+    when x86Simd:
+      if hasAvx512():
+        var rng = initRand(keccakFuzzSeed + 8)
+        for _ in 0 ..< 1000:
+          var s: array[25, uint64]
+          for i in 0 ..< 25:
+            s[i] = rng.next()
+
+          var expected = s
+          keccakFPlain(expected)
+          keccakFAvx512(s)
+          check s == expected
+      else:
+        skip()
+    else:
+      skip()
+
+  test "keccakFx4Avx512 on its own: as plain code, on CPUs with AVX-512":
+    when x86Simd:
+      if hasAvx512():
+        checkFx4(keccakFx4Avx512, keccakFuzzSeed + 6)
+      else:
+        skip()
+    else:
+      skip()
+
+  test "keccakFx4Avx2 on its own: as plain code, on CPUs with AVX2":
+    when x86Simd:
+      if hasAvx2():
+        checkFx4(keccakFx4Avx2, keccakFuzzSeed + 7)
+      else:
+        skip()
+    else:
+      skip()

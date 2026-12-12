@@ -100,10 +100,8 @@ template keccakRound(src, dst, c, d: untyped, rc: uint64) =
 
   dst[0] = dst[0] xor rc
 
-func keccakF*(state: var array[25, uint64]) =
-  ## The Keccak-f[1600] permutation, in place.
-  ## - Lane `x + 5*y` holds A[x, y].
-  ## - A sponge XORs input bytes `8*i ..< 8*i + 8` into lane `i`, little-endian.
+func keccakFPlain(state: var array[25, uint64]) =
+  ## `keccakF` in plain 64-bit code
   var
     a {.noinit.}: array[25, uint64]
     e {.noinit.}: array[25, uint64]
@@ -122,8 +120,9 @@ func keccakF*(state: var array[25, uint64]) =
 
 const
   keccakSha3* {.booldefine.} = true
-    ## `keccakFx2` with ARM64's SHA3 instructions, on CPUs that have them.
-    ## `-d:keccakSha3=false`: one state after the other, as on other targets.
+    ## `keccakF` and `keccakFx2` with ARM64's SHA3 instructions,
+    ## on CPUs that have them.
+    ## `-d:keccakSha3=false`: plain code, as on other targets.
   useSha3 = keccakSha3 and defined(arm64) and (defined(macosx) or defined(linux))
 
 when useSha3:
@@ -143,15 +142,58 @@ else:
     discard # never called: `sha3Supported` is false
 
 func hasSha3*(): bool =
-  ## Whether `keccakFx2` uses ARM64's SHA3 instructions on this CPU
+  ## Whether `keccakF` and `keccakFx2` use ARM64's SHA3 instructions on this CPU
   {.cast(noSideEffect).}:
     sha3Supported # set once, at startup
+
+const
+  keccakAvx512* {.booldefine.} = true
+    ## `keccakF` and `keccakFx4` with AVX-512, on x86-64 CPUs that have it
+    ## (checked at run time). `-d:keccakAvx512=false`: never AVX-512.
+  keccakAvx2* {.booldefine.} = true
+    ## `keccakFx4` with AVX2, on x86-64 CPUs that have it (checked at run time).
+    ## `-d:keccakAvx2=false`: never AVX2.
+  x86Simd = defined(amd64) and (defined(gcc) or defined(clang))
+  useAvx512 = keccakAvx512 and x86Simd
+  useAvx2 = keccakAvx2 and x86Simd
+
+when useAvx512:
+  import ./keccak_x86_avx512
+
+when useAvx2:
+  import ./keccak_x86_avx2
+
+func keccakF*(state: var array[25, uint64]) =
+  ## The Keccak-f[1600] permutation, in place.
+  ## - Lane `x + 5*y` holds A[x, y].
+  ## - A sponge XORs input bytes `8*i ..< 8*i + 8` into lane `i`, little-endian.
+  ## - x86-64 with AVX-512: one row of the state per 512-bit register.
+  ## - ARM64 with SHA3: `keccakFx2`'s NEON code, with the state passed twice:
+  ##   about 1.2x faster than plain code on the Apple M4.
+  ## - Elsewhere, AVX2 included: plain 64-bit code.
+  when useAvx512:
+    if hasAvx512():
+      keccakFAvx512(state)
+      return
+
+  # No AVX2 path for one state. Spread over 256-bit registers, the state
+  # needs a shuffle or a blend in most steps, and AVX2 has no rotation:
+  # - AMD Ryzen (Zen 1): OpenSSL's one-state AVX2 code takes 17 cycles a byte,
+  #   against 8.8 for its plain code. Zen issues two AVX2 instructions a cycle,
+  #   and runs VPBLENDD on one port only.
+  # - Intel Core Ultra 7 255H: a port of that code ran 1.3-1.4x slower than
+  #   plain code on P-cores, 2.5x on E-cores.
+  # AVX2 pays off on four states at once: `keccakFx4`.
+  if hasSha3():
+    keccakFx2Sha3(state, state)
+  else:
+    keccakFPlain(state)
 
 func keccakFx2*(a, b: var array[25, uint64]) =
   ## `keccakF` of two states: the same as `keccakF(a)` and `keccakF(b)`.
   ## - ARM64 CPUs with SHA3: both at once,
   ##   in NEON registers, for about twice the throughput.
-  ## - Elsewhere: one after the other.
+  ## - Elsewhere: one `keccakF` after the other.
   ## - `a` and `b` may be the same state: it is then permuted once,
   ##   so an odd number of states can pass the last one twice.
   if hasSha3():
@@ -161,22 +203,20 @@ func keccakFx2*(a, b: var array[25, uint64]) =
     if b.addr != a.addr:
       keccakF(b)
 
-const
-  keccakAvx2* {.booldefine.} = true
-    ## `keccakFx4` with AVX2, on x86-64 CPUs that have it (checked at run time).
-    ## `-d:keccakAvx2=false`: two `keccakFx2`, as on other targets.
-  useAvx2 = keccakAvx2 and defined(amd64) and (defined(gcc) or defined(clang))
-
-when useAvx2:
-  import ./keccak_x86_avx2
-
 func keccakFx4*(a, b, c, d: var array[25, uint64]) =
   ## `keccakF` of four states: the same as `keccakF` on each.
+  ## - x86-64 with AVX-512: all four at once, with its one-instruction
+  ##   rotations and three-input logic.
   ## - x86-64 with AVX2: all four at once, in 256-bit registers.
   ## - Elsewhere: `keccakFx2(a, b)`, then `keccakFx2(c, d)`.
   ##   ARM64 with SHA3 permutes each pair at once.
   ## - States may repeat: each distinct one is permuted once,
   ##   so three states can pass the last one twice.
+  when useAvx512:
+    if hasAvx512():
+      keccakFx4Avx512(a, b, c, d)
+      return
+
   when useAvx2:
     if hasAvx2():
       keccakFx4Avx2(a, b, c, d)
@@ -184,7 +224,7 @@ func keccakFx4*(a, b, c, d: var array[25, uint64]) =
 
   keccakFx2(a, b)
 
-  # Skip states the first pair permuted, as the AVX2 path does
+  # Skip states the first pair permuted, as the x86 paths do
   let
     newC = c.addr != a.addr and c.addr != b.addr
     newD = d.addr != a.addr and d.addr != b.addr
