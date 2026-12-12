@@ -155,8 +155,6 @@ proc appendRecordType*(
   enumerateRlpFields(obj, op)
 
 template appendImpl(self: var RlpWriter, data: object) =
-  bind rlpObjectDiag
-  rlpObjectDiag(typeof(data))
   self.appendRecordType(data)
 
 template appendImpl(self: var RlpWriter, data: tuple) =

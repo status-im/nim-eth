@@ -161,7 +161,11 @@ proc appendFields*(w: var SomeRlpWriter, tx: Transaction) =
     w.appendTxEip8141(tx)
 
 proc appendTxPayload*(w: var RlpWriter, tx: Transaction) =
-  w.appendFields(tx)
+  ## Encodes the transaction as an RLP list of its fields - the list header
+  ## included, so the result is a self-contained RLP item. Downstream users
+  ## embed it as a list item (e.g. pooled transactions), hence the header.
+  w.withStartList(ww):
+    ww.appendFields(tx)
 
 proc append*(w: var RlpWriter, tx: Transaction) =
   if tx.txType != TxLegacy:
@@ -169,8 +173,7 @@ proc append*(w: var RlpWriter, tx: Transaction) =
     # cannot be considered a part of the rlp list that encodes the type. Hence
     # we exclude it from affecting the list counters
     w.appendDetached(tx.txType.uint8)
-  w.withStartList(ww):
-    ww.appendFields(tx)
+  w.appendTxPayload(tx)
 
 proc rlpEncodeLegacy(w: var RlpWriter, tx: Transaction, eip155: bool) =
   w.withStartList(ww):
