@@ -10,23 +10,26 @@
 import
   std/typetraits,
   pkg/results,
-  stew/[arraybuf, shims/macros],
+  stew/[arraybuf, byteutils, shims/macros],
   ./priv/defs,
-  hash_writer,
-  length_writer,
-  two_pass_writer,
-  default_writer,
-  arraybuf_writer,
-  utils,
+  ./[
+    hash_writer, length_writer, two_pass_writer, default_writer, arraybuf_writer,
+    buf_writer, utils, object_serialization,
+  ],
   stint,
-  ../common/hashes
+  ../common/[base, hashes],
+  ../keccak/keccak
 
 from stew/objects import declval
 
-export arraybuf, default_writer, length_writer, two_pass_writer, hash_writer, arraybuf_writer
+export
+  arraybuf, default_writer, length_writer, two_pass_writer, hash_writer,
+  arraybuf_writer, buf_writer
 
 type
-  RlpWriter* = RlpDefaultWriter | RlpTwoPassWriter | RlpLengthTracker | RlpHashWriter | RlpArrayBufWriter
+  RlpWriter* =
+    RlpDefaultWriter | RlpTwoPassWriter | RlpLengthTracker | RlpHashWriter |
+    RlpArrayBufWriter
 
   RlpIntBuf* = ArrayBuf[9, byte] ## Small buffer for holding a single RLP-encoded integer
 
@@ -82,7 +85,7 @@ proc appendImpl[T](self: var RlpWriter, list: openArray[T]) =
 template innerType[T](_: type Opt[T]): typedesc =
   T
 
-func countNestedListsDepth(T: type): int {.compileTime.} =
+func countNestedListsDepth(T: type): int =
   mixin enumerateRlpFieldTypes
 
   template op(RT, fN, FieldType) {.used.} =
@@ -101,36 +104,6 @@ func countNestedListsDepth(T: type): int {.compileTime.} =
 
 func countNestedListsDepth[E](T: type openArray[E]): int =
   countNestedListsDepth(seq[E])
-
-func countOptionalFields(T: type): int {.compileTime.} =
-  mixin enumerateRlpFieldTypes
-
-  # closure signature matches the one in object_serialization.nim
-  template op(RT, fN, FieldType) {.used.} =
-    when FieldType is Opt:
-      inc result
-    else: # this will count only optional fields at the end
-      result = 0
-
-  enumerateRlpFieldTypes(T, op)
-
-proc validateOptionalFields(obj: object | tuple) =
-  ## Trailing optional fields are encoded by omission, so a present optional
-  ## field requires all trailing optional fields before it to be present.
-  mixin enumerateRlpFields
-
-  var missing: cstring = nil
-
-  template op(RT, fN, f) {.used.} =
-    when f is Opt:
-      if f.isSome:
-        doAssert missing == nil, $missing & " expected"
-      elif missing == nil:
-        missing = cstring(fN)
-    else:
-      doAssert missing == nil, $missing & " expected"
-
-  enumerateRlpFields(obj, op)
 
 proc countFieldsRuntime(obj: object | tuple): int =
   mixin enumerateRlpFields
