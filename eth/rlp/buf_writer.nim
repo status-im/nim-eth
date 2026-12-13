@@ -216,7 +216,7 @@ template consume(book: var RlpLengthBook): int =
   else:
     -1
 
-template apply(w: var RlpBufWriter, ww: untyped{nkIdent}, body: untyped) =
+template apply*(w: var RlpBufWriter, ww: untyped{nkIdent}, body: untyped) =
   block:
     template ww(): untyped =
       w

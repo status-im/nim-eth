@@ -509,7 +509,8 @@ suite "rlp custom types (RlpBufWriter vectors)":
       Nested(a: 0, b: 0, c: ""), nestedEmptyEnc, nestedEmptyHash
 
 suite "rlp trie nodes (RlpBufWriter vectors)":
-  # ShortHash is a private alias for ArrayBuf[32, byte]
+  # `Sh` mirrors the shape of the old `ShortHash` (removed from ordered_trie
+  # in favour of `NodeKey`): a fixed 32-byte buffer used as a leaf value
   type Sh = ArrayBuf[32, byte]
 
   func sh32(seed: byte): Sh =
@@ -539,7 +540,7 @@ suite "rlp trie nodes (RlpBufWriter vectors)":
   ) =
     checkpoint(name)
     var w: RlpBufWriter[RlpHashBuf]
-    w.appendLeaf(keypath, value)
+    w.appendLeaf(keypath.data(), value)
     let h = Hash32.fromHex(hash)
     check:
       w.buf.finish() == h # new encoder
