@@ -99,6 +99,7 @@ type
     keccak: Keccak256
     buf: array[RlpHashBufBlockSize, byte]
     bufLen: int
+    keccakUsed: bool # Flag to say if we initialized the hash buf writer
 
 {.push checks: off.} # Avoid overflow checks since it's all in-memory sizes
 
@@ -136,8 +137,15 @@ func writeBytes(b: var RlpHashBuf, data: openArray[byte]) =
       b.bufLen += pos
     if b.bufLen < RlpHashBufBlockSize:
       return
+    if not b.keccakUsed:
+      zeroMem(addr b.keccak, sizeof(b.keccak))
+      b.keccakUsed = true
     b.keccak.update(b.buf)
     b.bufLen = 0
+
+  if not b.keccakUsed:
+    zeroMem(addr b.keccak, sizeof(b.keccak))
+    b.keccakUsed = true
 
   let wholeBlocks = (data.len - pos) div RlpHashBufBlockSize * RlpHashBufBlockSize
   if wholeBlocks > 0:
@@ -149,13 +157,17 @@ func writeBytes(b: var RlpHashBuf, data: openArray[byte]) =
     copyMem(addr b.buf[0], unsafeAddr data[pos], tail)
     b.bufLen = tail
 
-func finish*(b: var RlpHashBuf): Hash32 =
+func finish*(b: var RlpHashBuf): Hash32 {.noinit.} =
   ## Single-use: finishes the underlying keccak sponge - a second call (or any
   ## further write) re-uses a consumed sponge and produces a wrong hash.
-  if b.bufLen > 0:
-    b.keccak.update(b.buf.toOpenArray(0, b.bufLen - 1))
-    b.bufLen = 0
-  b.keccak.finish.to(Hash32)
+  if b.keccakUsed:
+    if b.bufLen > 0:
+      b.keccak.update(b.buf.toOpenArray(0, b.bufLen - 1))
+      b.bufLen = 0
+    b.keccak.finish.to(Hash32)
+  else:
+    # For small values it's faster to call keccak256 directly
+    keccak256(b.buf.toOpenArray(0, b.bufLen - 1))
 
 template writeInt(w: var RlpBufWriter, i: SomeUnsignedInt | StUint, shortBELen: int) =
   let bytes = toBytesBE(i)
@@ -688,17 +700,27 @@ template encode*[V](_: type RlpBuf, v: V): auto =
   else:
     encodeImplDynamic(v)
 
-func computeHash*(_: type RlpBuf, v: auto): Hash32 {.noinit.} =
-  ## Compute the keccak256 hash of the RLP encoding of `v` (by streaming the
-  ## RLP-encoded data to the hash function)
+template withHashBuf*(_: type RlpBuf, ww: untyped{nkIdent}, body: untyped): Hash32 =
+  ## Compute the keccak256 hash of the RLP encoding of `v` by first computing
+  ## length then streaming the value into RlpHashBuf - evaluates `body` twice
+  ## using different `ww` instances / types
   mixin append
 
   RlpBuf.withBook(book, lenW):
     # Pre-compute lengths that will be needed for hashing
-    lenW.append(v)
+    lenW.apply(ww, body)
 
-    # Perform hashing with pre-computed lengths
-    var w: RlpBufWriter[RlpHashBuf]
+    # Perform hashing with pre-computed lengths with lazy init of buffers
+    var w {.noinit.}: RlpBufWriter[RlpHashBuf]
     w.book = book
-    w.append(v)
+    w.buf.keccakUsed = false
+    w.buf.bufLen = 0
+    w.apply(ww, body)
+
     w.buf.finish()
+
+func computeHash*(_: type RlpBuf, v: auto): Hash32 {.noinit.} =
+  ## Compute the keccak256 hash of the RLP encoding of `v` (by streaming the
+  ## RLP-encoded data to the hash function)
+  RlpBuf.withHashBuf(ww):
+    ww.append(v)
