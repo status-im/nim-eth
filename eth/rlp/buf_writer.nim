@@ -74,9 +74,9 @@ type
     ##
     ## `Buf` is the buffer type that receives the bytes after RLP encoding
     buf*: Buf
-    book: ptr RlpLengthBook
-      ## Internal - set by the `RlpBuf` entry points to enable the
-      ## length bookkeeping; `nil` (the default) means no length caches are used
+    book*: ptr RlpLengthBook
+      ## Length tracker that must either be `nil` or point to the same instance
+      ## when collecting and consuming lengths
 
   RlpLenBuf* = object
     ## Length-only storage for `RlpBufWriter` - tracks the encoded size without
@@ -157,23 +157,23 @@ func finish*(b: var RlpHashBuf): Hash32 =
     b.bufLen = 0
   b.keccak.finish.to(Hash32)
 
-func writeInt(
-    b: var (RlpHashBuf | RlpPreallocated), i: SomeUnsignedInt | StUint, shortBELen: int
-) =
+template writeInt(w: var RlpBufWriter, i: SomeUnsignedInt | StUint, shortBELen: int) =
   let bytes = toBytesBE(i)
-  b.writeBytes(bytes.toOpenArray(bytes.len - shortBELen, bytes.high))
+  w.buf.writeBytes(bytes.toOpenArray(bytes.len - shortBELen, bytes.high))
 
 func appendRawBytes*(w: var RlpBufWriter, data: openArray[byte]) {.inline.} =
+  mixin writeBytes
   if data.len > 0:
     w.buf.writeBytes(data)
 
 func writeLen[B: not RlpLenBuf](w: var RlpBufWriter[B], len: int, marker: static byte) =
+  mixin writeBytes
   if len < THRESHOLD_LEN:
     w.buf.writeBytes([marker + byte(len)])
   else:
     let lenBytes = uint(len).shortBELen
     w.buf.writeBytes([marker + THRESHOLD_LEN - 1 + byte(lenBytes)])
-    w.buf.writeInt(uint(len), lenBytes)
+    w.writeInt(uint(len), lenBytes)
 
 template writeLen(w: var RlpBufWriter[RlpLenBuf], lenParam: int, _: static byte) =
   w.buf.len += lenLen(lenParam)
@@ -183,12 +183,6 @@ template writeBlobLen(w: var RlpBufWriter, len: int) =
 
 template writeListLen(w: var RlpBufWriter, len: int) =
   w.writeLen(len, LIST_START_MARKER)
-
-func initBookkeeping(b: var RlpLengthBook) =
-  ## Initialize a bookkeeping object for use - the recorded-length arrays
-  ## themselves do not need to be cleared
-  b.committed = 0
-  b.consumed = 0
 
 template prepare(book: ptr RlpLengthBook): int =
   ## Record the opening of a list/blob: reserve its content-length slot if one
@@ -277,6 +271,7 @@ template withListLen*[B: not RlpLenBuf](
     w.apply(ww, body)
 
 func writeBlob(w: var RlpBufWriter, data: openArray[byte]) =
+  mixin writeBytes
   if data.len == 0:
     w.buf.writeBytes([BLOB_START_MARKER])
   elif data.len == 1:
@@ -320,6 +315,7 @@ template appendImpl[N: static int](
     w.buf.len += len
 
 func appendImpl[B: not RlpLenBuf](w: var RlpBufWriter[B], i: SomeUnsignedInt) =
+  mixin writeBytes
   if i == typeof(i)(0):
     w.buf.writeBytes [BLOB_START_MARKER] # Fast path for 0
   elif i < typeof(i)(BLOB_START_MARKER):
@@ -327,7 +323,7 @@ func appendImpl[B: not RlpLenBuf](w: var RlpBufWriter[B], i: SomeUnsignedInt) =
   else:
     let needed = i.shortBELen
     w.writeBlobLen(needed)
-    w.buf.writeInt(i, needed)
+    w.writeInt(i, needed)
 
 func appendImpl(w: var RlpBufWriter[RlpLenBuf], iParam: SomeUnsignedInt) =
   let i = iParam
@@ -343,12 +339,13 @@ func appendImpl(w: var RlpBufWriter[RlpLenBuf], iParam: SomeUnsignedInt) =
     w.buf.len += lenLen(needed) + needed
 
 func appendImpl[B: not RlpLenBuf](w: var RlpBufWriter[B], i: StUint) =
+  mixin writeInt
   let needed = i.shortBELen
   if needed < sizeof(uint64):
     w.appendImpl(i.truncate(uint64)) # Fast path for 0/small numbers
   else:
     w.writeBlobLen(needed)
-    w.buf.writeInt(i, needed)
+    w.writeInt(i, needed)
 
 func appendImpl(w: var RlpBufWriter[RlpLenBuf], iParam: StUint) =
   let needed = iParam.shortBELen
@@ -415,7 +412,7 @@ func append*[T](w: var RlpBufWriter, val: Opt[T]) =
   ## A top-level `Opt` is encoded as its value, or as an empty blob when
   ## absent - trailing optional record fields are encoded by omission instead
   ## (see the object/tuple encoding below).
-  mixin append
+  mixin append, writeBytes
   if val.isSome:
     w.append(val.unsafeGet)
   else:
@@ -496,7 +493,7 @@ func appendAsBlob*(w: var RlpBufWriter[RlpLenBuf], value: auto) =
 func appendAsBlob*[B: not RlpLenBuf](w: var RlpBufWriter[B], value: auto) =
   ## Append `value` wrapped in an extra blob layer - this is the equivalent of
   ## `w.append(RlpBuf.encode(value))`, but without the intermediate buffer.
-  mixin append
+  mixin append, writeBytes
   if w.book != nil:
     let
       bookLen = w.book[].consume()
@@ -609,9 +606,11 @@ template withPreallocated*(
     w: untyped{nkIdent},
     body: untyped,
 ): untyped =
-  var w = RlpBufWriter[RlpPreallocated](
-    buf: RlpPreallocated(data: addr(payload[0]).makeUncheckedArray()), book: bookParam
-  )
+  # template helps ensure that w outlives the payload allocation
+  let
+    buf = RlpPreallocated(data: addr(payload[0]).makeUncheckedArray())
+    book = bookParam
+  var w = RlpBufWriter[RlpPreallocated](buf: buf, book: book)
   body
 
 func maxLen*(_: type RlpBuf, T: type): int =
@@ -639,12 +638,14 @@ func maxLen*(_: type RlpBuf, T: type): int =
   maxLenImpl(T)
 
 template withBook*(
-    _: type RlpBuf, book: untyped{nkIdent}, lenW: untyped{nkIdent}, body: untyped
+    _: type RlpBuf, bookParam: untyped{nkIdent}, lenW: untyped{nkIdent}, body: untyped
 ): untyped =
   # Low-level helper for constructing a length book and length writer (`lenW`)
   # Ensures that the length book stays in scope
-  var bookInst {.noinit.}: RlpLengthBook
-  bookInst.initBookkeeping()
+  var bookInst {.noinit.}: RlpLengthBook # avoid zeroing the buffer
+  bookInst.committed = 0
+  bookInst.consumed = 0
+
   template book(): ptr RlpLengthBook =
     addr bookInst
 
