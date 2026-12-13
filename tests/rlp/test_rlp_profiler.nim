@@ -123,9 +123,10 @@ suite "test running times of rlp encode and computeRlpHash":
       discard bytes8
 
   test "encoding and hashing using hash writer":
-    benchmark "Transaction hashing using hash writer":
-      let bytes9 = rlp.computeRlpHash(myTx)
-      discard bytes9
+    # Since tx Eip8141, tx hash is not computed using computeRlpHash anymore
+    #benchmark "Transaction hashing using hash writer":
+    #  let bytes9 = rlp.computeRlpHash(myTx)
+    #  discard bytes9
     benchmark "Block Sequence hashing using hash writer":
       let bytes10 = rlp.computeRlpHash(blkSeq)
       discard bytes10

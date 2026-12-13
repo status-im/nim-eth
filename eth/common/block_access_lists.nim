@@ -12,10 +12,10 @@
 
 {.push raises: [], gcsafe.}
 
-import 
+import
   pkg/results,
   ./[addresses, base, hashes]
-  
+
 export addresses, base, hashes, results
 
 const EMPTY_BLOCK_ACCESS_LIST_HASH* =
@@ -33,7 +33,7 @@ type
   StorageChange* = tuple[blockAccessIndex: BlockAccessIndex, newValue: StorageValue]
   BalanceChange* = tuple[blockAccessIndex: BlockAccessIndex, postBalance: Balance]
   NonceChange* = tuple[blockAccessIndex: BlockAccessIndex, newNonce: Nonce]
-  CodeChange* = tuple[blockAccessIndex: BlockAccessIndex, newCode: Bytecode, newCodeHash: Opt[Hash32]]
+  CodeChange* = tuple[blockAccessIndex: BlockAccessIndex, newCode: Bytecode]
   SlotChanges* = tuple[slot: StorageKey, changes: seq[StorageChange]]
 
   AccountChanges* = object

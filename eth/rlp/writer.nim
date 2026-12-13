@@ -222,9 +222,14 @@ proc encode*[T](v: T): seq[byte] =
     writer.append(v)
     move(writer.finish)
 
-proc computeRlpHash*[T](v: T): Hash32 =
+from ../common/transactions import Transaction
+  
+proc computeRlpHash*[T](v: T): Hash32 =  
   mixin append
 
+  when T is Transaction:
+    {.fatal: "Transaction not allowed to compute rlpHash using this function, use computeTxHash instead".}
+    
   withTracker(v):
     var writer = initHashWriter(tracker)
     writer.append(v)

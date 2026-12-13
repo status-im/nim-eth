@@ -46,12 +46,6 @@ type
     value* : UInt256
     data*  : seq[byte]
 
-  FrameSignature* = object
-    scheme*   : uint8
-    signer*   : seq[byte] # EIP-8141: zero or 20 bytes
-    msg*      : seq[byte]
-    signature*: seq[byte]
-
   Transaction* = object
     txType*        : TxType               # EIP-2718
     chainId*       : ChainId              # EIP-2930
@@ -71,7 +65,6 @@ type
     R*, S*         : UInt256
     sender*        : Address              # EIP-8141
     frames*        : seq[TransactionFrame]# EIP-8141
-    signatures*    : seq[FrameSignature]  # EIP-8141
     nonceKeys*     : seq[UInt256]         # EIP-8250
 
 func destination*(tx: Transaction): Address =
