@@ -619,4 +619,4 @@ func encodeForSigning*(_: type RlpBuf, tx: Transaction, eip155: bool): seq[byte]
 
 func computeHashForSigning*(_: type RlpBuf, tx: Transaction, eip155: bool): Hash32 =
   RlpBuf.withHashBuf(ww):
-    ww..appendForSigning(tx, eip155)
+    ww.appendForSigning(tx, eip155)
