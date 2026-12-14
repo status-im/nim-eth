@@ -45,7 +45,7 @@ proc signedRecord(
 
 suite "ENR test vector tests":
   # Tests using the test vector from:
-  # https://github.com/ethereum/devp2p/blob/master/enr.md#test-vectors
+  # https://github.com/ethereum/network-specs/blob/master/discovery/enr.md#test-vectors
   const
     uri = "enr:-IS4QHCYrYZbAKWCBRlAy5zzaDZXJBGkcnh4MHcBFZntXNFrdvJjX04jRzjzCBOonrkTfj499SZuOh8R33Ls8RRcy5wBgmlkgnY0gmlwhH8AAAGJc2VjcDI1NmsxoQPKY0yuDUmstAHYpMa2_oxVtw0RW_QAdpzBQA8yWM0xOIN1ZHCCdl8"
     pk = "b71c71a67e1177ad4e901695e1b4b9ee17ae16c6668d313eac2f96dbcda3f291"

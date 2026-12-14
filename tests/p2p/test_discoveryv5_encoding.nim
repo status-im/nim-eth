@@ -242,7 +242,7 @@ suite "Discovery v5.1 Protocol Message Encodings":
       decodeMessage(hexToSeqByte("01c2010100")).isErr()
 
 # According to test vectors:
-# https://github.com/ethereum/devp2p/blob/master/discv5/discv5-wire-test-vectors.md#cryptographic-primitives
+# https://github.com/ethereum/network-specs/blob/master/discovery/discv5/discv5-wire-test-vectors.md#cryptographic-primitives
 suite "Discovery v5.1 Cryptographic Primitives Test Vectors":
   test "ECDH":
     const
@@ -322,7 +322,7 @@ suite "Discovery v5.1 Cryptographic Primitives Test Vectors":
     check encrypted == hexToSeqByte(messageCiphertext)
 
 # According to test vectors:
-# https://github.com/ethereum/devp2p/blob/master/discv5/discv5-wire-test-vectors.md#packet-encodings
+# https://github.com/ethereum/network-specs/blob/master/discovery/discv5/discv5-wire-test-vectors.md#packet-encodings
 suite "Discovery v5.1 Packet Encodings Test Vectors":
   const
     nodeAKey = "0xeef77acb6c6a6eebc5b363a475ac583ec7eccdb42b6481424c60f59aa326547f"
