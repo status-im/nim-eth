@@ -1,5 +1,5 @@
 import
-  stew/[arraybuf, bitops2, endians2, ptrops, shims/macros],
+  stew/[arraybuf, bitops2, endians2, ptrops, shims/macros, shims/sequninit],
   pkg/results,
   stint,
   ../common/hashes,
@@ -672,6 +672,7 @@ func encodeImplStatic(N: static int, v: auto): ArrayBuf[N, byte] {.noinit.} =
       lenW.append(v)
       RlpBuf.withPreallocated(book, result.buf, w):
         w.append(v)
+    doAssert w.buf.pos <= N, "Buffer overrun - missing `maxLen` overload?"
     result.n = cast[typeof(result.n)](w.buf.pos)
   else:
     result.n = 0
@@ -680,7 +681,7 @@ func encodeImplDynamic(v: auto): seq[byte] =
   mixin append
   RlpBuf.withBook(book, lenW):
     lenW.append(v)
-    result.setLen(lenW.buf.len)
+    result.setLenUninit(lenW.buf.len)
 
     RlpBuf.withPreallocated(book, result, w):
       w.append(v)
