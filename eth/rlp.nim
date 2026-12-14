@@ -554,20 +554,32 @@ func readImpl(
   if wrappedInList and rlp.position != payloadEnd:
     raise (ref MalformedRlpError)(msg: "unexpected number of list elements")
 
-proc validate(self: Rlp, position: int) {.raises: [RlpError].} =
-  var item = self.item(position)
-  while true:
-    if item.typ == rlpList:
-      self.iterateIt(item.payload.a):
-        self.validate(it)
-
-    if item.payload.b >= self.bytes.high():
-      break
-
-    item = self.item(item.payload.b + 1)
-
 func validate*(self: Rlp) {.raises: [RlpError].} =
-  self.validate(self.position)
+  ## Check that the data from the current position to the end is a sequence of
+  ## well-formed RLP items, and that every item of a list ends inside the list
+  # `ends` holds the end of each list that is being walked, innermost last, so
+  # that nesting depth costs heap rather than stack
+  var
+    position = self.position
+    ends = @[self.bytes.len]
+  if uint(position) >= uint(self.bytes.len): # rejects a negative position too
+    raiseOutOfBounds()
+
+  while ends.len > 0:
+    if position == ends[^1]:
+      discard ends.pop()
+      continue
+
+    let payload = rlpPayload(self.bytes, position)
+    # the item must end inside its list; this also keeps position <= ends[^1]
+    if payload.b >= ends[^1]:
+      raiseOutOfBounds()
+
+    if self.bytes[position] >= LIST_START_MARKER:
+      ends.add payload.b + 1
+      position = payload.a
+    else:
+      position = payload.b + 1
 
 # We define a single `read` template with a pretty low specificity
 # score in order to facilitate easier overloading with user types:

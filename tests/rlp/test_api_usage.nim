@@ -9,7 +9,7 @@
 {.used.}
 
 import
-  std/strutils,
+  std/[algorithm, strutils],
   unittest2,
   stew/byteutils,
   ../../eth/[common, rlp]
@@ -217,6 +217,50 @@ suite "test api usage":
       r.position = position
       expect MalformedRlpError:
         r.skipElem()
+
+  test "validate accepts well-formed RLP":
+    for hex in [
+      "05", "80", "c0", "c101", "c20102", "c0c0", "c180", "c3c20101",
+      "c4c3c001c0", "c783616263c20102", "820102c0", "b838" & "11".repeat(56),
+    ]:
+      checkpoint hex
+      rlpFromHex(hex).validate()
+
+  test "validate rejects malformed RLP":
+    for hex in [
+      "", "81", "8105", "b800", "b80100", "c1", "c501", "f80101", "00c1",
+      "c3c0c9401d", "c1c20102", "c2c3010203", "c2c3", "c3c28102", "c28201",
+      "c20102ff",
+    ]:
+      checkpoint hex
+      expect MalformedRlpError:
+        rlpFromHex(hex).validate()
+
+  test "validate does not recurse for nested lists":
+    # A list in a list in a list... one hundred thousand deep, written from the
+    # inside out and reversed at the end
+    var data = @[byte 0xc0]
+    for _ in 0 ..< 100_000:
+      var size = data.len
+      if size < 56:
+        data.add byte(0xc0 + size)
+      else:
+        var lenBytes = 0
+        while size > 0:
+          data.add byte(size and 0xff)
+          size = size shr 8
+          inc lenBytes
+        data.add byte(0xf7 + lenBytes)
+    data.reverse()
+    rlpFromBytes(data).validate()
+
+  test "validate positions outside of the input are rejected":
+    for position in [-1, 3, 4]:
+      checkpoint $position
+      var r = rlpFromHex("c20102")
+      r.position = position
+      expect MalformedRlpError:
+        r.validate()
 
   test "consumeList rejects non-lists and malformed lists":
     var r = rlpFromHex("83616263")
