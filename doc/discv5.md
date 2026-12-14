@@ -1,7 +1,7 @@
 # Node Discovery Protocol v5
 ## Introduction
 The `eth/p2p/discoveryv5` directory holds a Nim implementation of the
-[Node Discovery Protocol v5.1](https://github.com/ethereum/devp2p/blob/master/discv5/discv5.md).
+[Node Discovery Protocol v5.1](https://github.com/ethereum/network-specs/blob/master/discovery/discv5/discv5.md).
 
 The implemented specification is Protocol version v5.1.
 

@@ -57,7 +57,7 @@ func record*(n: DiscoveryNode): lent Record =
 func toNodeId*(pk: PublicKey): NodeId =
   ## Convert public key to a node identifier.
   # Keccak256 hash is used as defined in ENR spec for scheme v4:
-  # https://github.com/ethereum/devp2p/blob/master/enr.md#v4-identity-scheme
+  # https://github.com/ethereum/network-specs/blob/master/discovery/enr.md#v4-identity-scheme
   # The raw key used is the uncompressed public key.
   readUintBE[256](Keccak256.digest(pk.toRaw()).data)
 

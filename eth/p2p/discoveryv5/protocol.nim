@@ -8,7 +8,7 @@
 ## Node Discovery Protocol v5
 ##
 ## Node discovery protocol implementation as per specification:
-## https://github.com/ethereum/devp2p/blob/master/discv5/discv5.md
+## https://github.com/ethereum/network-specs/blob/master/discovery/discv5/discv5.md
 ##
 ## This node discovery protocol implementation uses the same underlying
 ## implementation of routing table as is also used for the discovery v4
@@ -49,7 +49,7 @@
 ## This change was made to not put the trust at the requested node for selecting
 ## the closest nodes. To counter a possible (mistaken) difference in
 ## implementation, but more importantly for security reasons. See also:
-## https://github.com/ethereum/devp2p/blob/master/discv5/discv5-rationale.md#115-guard-against-kademlia-implementation-flaws
+## https://github.com/ethereum/network-specs/blob/master/discovery/discv5/discv5-rationale.md#115-guard-against-kademlia-implementation-flaws
 ##
 ## The result is that in an implementation which just stores buckets per
 ## logarithmic distance, it simply needs to return the right bucket. In this
