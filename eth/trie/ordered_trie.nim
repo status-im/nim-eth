@@ -70,7 +70,7 @@ template appendExtension(
   w.append(keypath.data)
   w.append(value)
 
-func append(w: var RlpWriter, key: ShortHash) =
+func append(w: var (RlpWriter | RlpBufWriter), key: ShortHash) =
   # Careful, this append function must not become public or it will be used
   # in preference of the more generic ArrayBuf writer
   if 1 < key.len and key.len < 32:
@@ -83,6 +83,27 @@ template appendBranch(w: var RlpWriter, branchNode: array[16, ShortHash]) =
   for b in branchNode:
     w.append(b)
   w.append(openArray[byte]([]))
+
+# RlpBufWriter versions of the above - the byte length of each list is
+# precomputed with a length-only pass before its marker is written
+
+template appendLeaf*(w: var RlpBufWriter, keypath: ArrayBuf[10, byte], value: auto) =
+  w.withListLen(ww):
+    ww.append(keypath.data)
+    ww.appendAsBlob(value)
+
+template appendExtension*(
+    w: var RlpBufWriter, keypath: ArrayBuf[10, byte], value: ShortHash
+) =
+  w.withListLen(ww):
+    ww.append(keypath.data)
+    ww.append(value)
+
+template appendBranch*(w: var RlpBufWriter, branchNode: array[16, ShortHash]) =
+  w.withListLen(ww):
+    for b in branchNode:
+      ww.append(b)
+    ww.append(default(array[0, byte]))
 
 func encodeLeaf(
     w: var TrieRlpWriter, keypath: ArrayBuf[10, byte], value: auto

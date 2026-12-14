@@ -8,7 +8,7 @@
 {.push raises: [].}
 
 import
-  ./base, ../rlp,
+  std/typetraits, ./base, ../rlp,
   ../rlp/results as rlp_results
 
 export base, rlp, rlp_results
@@ -71,6 +71,14 @@ proc append*(w: var RlpWriter, value: StInt) =
 proc append*(w: var RlpWriter, val: FixedBytes) =
   mixin append
   w.append(val.data())
+
+template append*(w: var RlpBufWriter, val: FixedBytes) =
+  mixin append
+  w.append(val.data())
+
+func maxLen*(_: type RlpBuf, f: type FixedBytes): int =
+  mixin maxLen
+  RlpBuf.maxLen(distinctBase(f))
 
 proc read*[N: static int](
     rlp: var Rlp, T: type FixedBytes[N]
