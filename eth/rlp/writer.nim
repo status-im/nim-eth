@@ -5,13 +5,12 @@
 #   * Apache v2 license (license terms in the root directory or at https://www.apache.org/licenses/LICENSE-2.0).
 # at your option. This file may not be copied, modified, or distributed except according to those terms.
 
-{.push raises: [].}
+{.push gcsafe, raises: [].}
 
 import
   std/typetraits,
   pkg/results,
   stew/[arraybuf, byteutils, shims/macros],
-  ./priv/defs,
   ./[
     hash_writer, length_writer, two_pass_writer, default_writer, arraybuf_writer,
     buf_writer, utils, object_serialization,
@@ -32,8 +31,6 @@ type
     RlpArrayBufWriter
 
   RlpIntBuf* = ArrayBuf[9, byte] ## Small buffer for holding a single RLP-encoded integer
-
-const wrapObjsInList* = true
 
 const defaultWriterCapacity = 256
 
@@ -121,9 +118,7 @@ proc countFieldsRuntime(obj: object | tuple): int =
   enumerateRlpFields(obj, op)
   result += numOptionals
 
-proc appendRecordType*(
-    self: var RlpWriter, obj: object | tuple, wrapInList = wrapObjsInList
-) =
+proc appendRecordType*(self: var RlpWriter, obj: object | tuple, wrapInList = true) =
   mixin enumerateRlpFields, append
 
   type ObjType = type obj
@@ -211,11 +206,11 @@ func encodeInt*(i: SomeUnsignedInt): RlpIntBuf =
   elif i < typeof(i)(BLOB_START_MARKER):
     buf.add byte(i)
   else:
-    let bytesNeeded = uint64(i).bytesNeeded
+    let shortBELen = uint64(i).shortBELen
 
-    buf.add(BLOB_START_MARKER + byte(bytesNeeded))
-    buf.setLen(buf.len + bytesNeeded)
-    buf.writeBigEndian(i, buf.len - 1, bytesNeeded)
+    buf.add(BLOB_START_MARKER + byte(shortBELen))
+    buf.setLen(buf.len + shortBELen)
+    buf.writeBigEndian(i, buf.len - 1, shortBELen)
 
   buf
 

@@ -5,9 +5,11 @@
 #   * Apache v2 license (license terms in the root directory or at https://www.apache.org/licenses/LICENSE-2.0).
 # at your option. This file may not be copied, modified, or distributed except according to those terms.
 
-{.push raises: [].}
+{.push gcsafe, raises: [].}
 
-import stew/shims/[iterators, macros]
+import stew/shims/[iterators, macros], pkg/results
+
+export results
 
 template rlpIgnore*() {.pragma.}
   ## Specifies that a certain field should be ignored for the purposes
@@ -66,3 +68,33 @@ func rlpFieldsCount*(T: type): int =
 
   const res = helper()
   return res
+
+func countOptionalFields*(T: type): int =
+  mixin enumerateRlpFieldTypes
+
+  # closure signature matches the one in object_serialization.nim
+  template op(RT, fN, FieldType) {.used.} =
+    when FieldType is Opt:
+      inc result
+    else: # this will count only optional fields at the end
+      result = 0
+
+  enumerateRlpFieldTypes(T, op)
+
+proc validateOptionalFields*(obj: object | tuple) =
+  ## Trailing optional fields are encoded by omission, so a present optional
+  ## field requires all trailing optional fields before it to be present.
+  mixin enumerateRlpFields
+
+  var missing: cstring = nil
+
+  template op(RT, fN, f) {.used.} =
+    when f is Opt:
+      if f.isSome:
+        doAssert missing == nil, $missing & " expected"
+      elif missing == nil:
+        missing = cstring(fN)
+    else:
+      doAssert missing == nil, $missing & " expected"
+
+  enumerateRlpFields(obj, op)
