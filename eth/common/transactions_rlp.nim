@@ -407,14 +407,21 @@ proc read*(rlp: var Rlp, T: type TransactionFrame): T {.raises: [RlpError].} =
     rlp.read(result.value)
     rlp.read(result.data)
 
+const MAX_FRAMES = 64 # EIP-8141
+
 proc readTxEip8141(rlp: var Rlp, tx: var Transaction) {.raises: [RlpError].} =
   tx.txType = TxEip8141
   rlp.consumeList:
     tx.chainId = rlp.read(ChainId)
+    if rlp.isList and not rlp.isEmpty:
+      raise newException(MalformedRlpError, "Frame transaction nonce keys must be empty")
     rlp.read(tx.nonceKeys)
     rlp.read(tx.nonceSeq)
     rlp.read(tx.sender)
-    rlp.read(tx.frames)
+    for _ in rlp.items:
+      if tx.frames.len == MAX_FRAMES:
+        raise newException(MalformedRlpError, "Frame transaction exceeds MAX_FRAMES")
+      tx.frames.add rlp.read(TransactionFrame)
     rlp.consumeList:
       rlp.read(tx.maxFeePerGas)
       rlp.read(tx.maxPriorityFeePerGas)

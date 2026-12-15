@@ -344,23 +344,24 @@ proc cases(): seq[Case] {.raises: [RlpError].} =
   result.add keccakCase("Account", account())
   result.add hashCase("Header (Prague)", header)
   result.add keccakCase("Header (Prague)", header)
-  result.add hashCase("Transaction (legacy)", legacyTx(1))
+  # computeRlpHash does not accept Transaction since TxEip8141
+  #result.add hashCase("Transaction (legacy)", legacyTx(1))
   result.add keccakCase("Transaction (legacy)", legacyTx(1))
-  result.add hashCase("Transaction (EIP-1559)", eip1559Tx(1))
+  #result.add hashCase("Transaction (EIP-1559)", eip1559Tx(1))
   result.add keccakCase("Transaction (EIP-1559)", eip1559Tx(1))
   result.add hashCase("Receipt (EIP-1559)", receipt(1))
   result.add keccakCase("Receipt (EIP-1559)", receipt(1))
-  result.add Case(
-    name: "hash chain txs x11264",
-    bytes: (block:
-      var n = 0
-      for tx in chainTxs:
-        n += rlp.encode(tx).len
-      n),
-    run: proc(): uint64 {.closure, raises: [].} =
-      for tx in chainTxs:
-        result += digest(computeRlpHash(tx)),
-  )
+  #result.add Case(
+  #  name: "hash chain txs x11264",
+  #  bytes: (block:
+  #    var n = 0
+  #    for tx in chainTxs:
+  #      n += rlp.encode(tx).len
+  #    n),
+  #  run: proc(): uint64 {.closure, raises: [].} =
+  #    for tx in chainTxs:
+  #      result += digest(computeRlpHash(tx)),
+  #)
 
   # getEncodedLength
   result.add lengthCase("Header (Prague)", header)
