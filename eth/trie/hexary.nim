@@ -7,7 +7,7 @@
 
 {.push raises: [].}
 
-import std/tables, ../rlp, "."/[trie_defs, nibbles, db]
+import std/tables, ../rlp, ./[trie_defs, nibbles, db], ../rlp/defs
 
 type
   TrieNodeKey = object
@@ -22,6 +22,11 @@ type
     isPruning: bool
 
   SecureHexaryTrie* = distinct HexaryTrie
+
+  CorruptedTrieDatabase* = object of Defect
+    # We consider this a Defect, because the software cannot safely
+    # operate if its database has been tampered with. A swift crash
+    # will be a more appropriate response.
 
 template len(key: TrieNodeKey): int =
   key.usedBytes.int
@@ -59,7 +64,7 @@ template initSecureHexaryTrie*(
 
 proc initHexaryTrie*(db: DB, isPruning = true): HexaryTrie {.raises: [].} =
   result.db = db
-  result.root = result.db.dbPut(emptyRlp)
+  result.root = result.db.dbPut(EMPTY_RLP_BLOB)
   result.isPruning = isPruning
 
 template initSecureHexaryTrie*(db: DB, isPruning = true): SecureHexaryTrie =
@@ -508,7 +513,7 @@ proc deleteAt(
     let (isLeaf, k) = origRlp.extensionNodeKey
     if k == key and isLeaf:
       self.dbDel origBytes
-      return emptyRlp
+      return @EMPTY_RLP_BLOB
 
     if key.startsWith(k):
       var

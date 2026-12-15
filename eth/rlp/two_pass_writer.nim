@@ -5,9 +5,9 @@
 #   * Apache v2 license (license terms in the root directory or at https://www.apache.org/licenses/LICENSE-2.0).
 # at your option. This file may not be copied, modified, or distributed except according to those terms.
 
-{.push raises: [].}
+{.push gcsafe, raises: [].}
 
-import ./priv/defs, utils, length_writer
+import ./[length_writer, utils]
 
 type RlpTwoPassWriter* = object
   output*: seq[byte]
@@ -39,7 +39,7 @@ func writeLength(writer: var RlpTwoPassWriter, dataLen: int, baseMarker: byte) =
   if dataLen < THRESHOLD_LEN:
     writer.update(baseMarker + byte(dataLen))
   else:
-    let lenBytes = uint64(dataLen).bytesNeeded
+    let lenBytes = uint64(dataLen).shortBELen
     writer.update(baseMarker + (THRESHOLD_LEN - 1) + byte(lenBytes))
     writer.updateBigEndian(uint64(dataLen), lenBytes)
 
@@ -49,9 +49,9 @@ func writeInt*(writer: var RlpTwoPassWriter, i: SomeUnsignedInt) =
   elif i < typeof(i)(BLOB_START_MARKER):
     writer.update byte(i)
   else:
-    let bytesNeeded = i.bytesNeeded
-    writer.writeLength(bytesNeeded, BLOB_START_MARKER)
-    writer.updateBigEndian(uint64(i), bytesNeeded)
+    let shortBELen = i.shortBELen
+    writer.writeLength(shortBELen, BLOB_START_MARKER)
+    writer.updateBigEndian(uint64(i), shortBELen)
 
 template appendRawBytes*(writer: var RlpTwoPassWriter, bytes: openArray[byte]) =
   writer.update(bytes)

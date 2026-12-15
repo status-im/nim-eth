@@ -5,9 +5,9 @@
 #   * Apache v2 license (license terms in the root directory or at https://www.apache.org/licenses/LICENSE-2.0).
 # at your option. This file may not be copied, modified, or distributed except according to those terms.
 
-{.push raises: [].}
+{.push gcsafe, raises: [].}
 
-import stew/endians2, ../keccak/keccak, ./priv/defs, utils, ../common/hashes, length_writer
+import stew/endians2, ../keccak/keccak, ./[length_writer, utils], ../common/hashes
 
 const BufferSize = 136
 
@@ -61,7 +61,7 @@ func writeLength(writer: var RlpHashWriter, dataLen: int, baseMarker: byte) =
   if dataLen < THRESHOLD_LEN:
     writer.update(baseMarker + byte(dataLen))
   else:
-    let lenBytes = uint64(dataLen).bytesNeeded
+    let lenBytes = uint64(dataLen).shortBELen
     writer.update(baseMarker + (THRESHOLD_LEN - 1) + byte(lenBytes))
     writer.updateBigEndian(uint64(dataLen), lenBytes)
 
@@ -71,9 +71,9 @@ func writeInt*(writer: var RlpHashWriter, i: SomeUnsignedInt) =
   elif i < typeof(i)(BLOB_START_MARKER):
     writer.update byte(i)
   else:
-    let bytesNeeded = i.bytesNeeded
-    writer.writeLength(bytesNeeded, BLOB_START_MARKER)
-    writer.updateBigEndian(uint64(i), bytesNeeded)
+    let shortBELen = i.shortBELen
+    writer.writeLength(shortBELen, BLOB_START_MARKER)
+    writer.updateBigEndian(uint64(i), shortBELen)
 
 template appendRawBytes*(writer: var RlpHashWriter, bytes: openArray[byte]) =
   writer.update(bytes)

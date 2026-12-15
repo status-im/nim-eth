@@ -1,13 +1,19 @@
+# eth
+# Copyright (c) 2026 Status Research & Development GmbH
+# Licensed and distributed under either of
+#   * MIT license (license terms in the root directory or at https://opensource.org/licenses/MIT).
+#   * Apache v2 license (license terms in the root directory or at https://www.apache.org/licenses/LICENSE-2.0).
+# at your option. This file may not be copied, modified, or distributed except according to those terms.
+
+{.push gcsafe, raises: [].}
+
 import
   stew/[arraybuf, bitops2, endians2, ptrops, shims/macros, shims/sequninit],
   pkg/results,
   stint,
   ../common/hashes,
   ../keccak/keccak,
-  ./priv/defs,
   ./[object_serialization, utils]
-
-{.push gcsafe, raises: [].}
 
 const
   RlpHashBufBlockSize = 136
@@ -103,21 +109,10 @@ type
 
 {.push checks: off.} # Avoid overflow checks since it's all in-memory sizes
 
-func shortBELen(num: SomeUnsignedInt | StUint): int =
+func shortBELen(num: StUint): int =
   # Number of bytes needed for the short big-endian encoding of the given value,
   # ie where the leading zeros have been stripped
   sizeof(num) - (leadingZeros(num) shr 3)
-
-func lenLen(dataLen: int): int =
-  if dataLen < THRESHOLD_LEN:
-    # if a string is 0-55 bytes long, the RLP encoding consists of a single byte
-    # ... followed by the string
-    1
-  else:
-    # If a string is more than 55 bytes long, the RLP encoding consists of a
-    # single byte ... plus the length in bytes of the length of the string in
-    # binary form, followed by the length of the string, followed by the string.
-    1 + int(uint(dataLen).shortBELen)
 
 # writeBytes is always called with at least one byte!
 func writeBytes(b: var RlpLenBuf, data: openArray[byte]) =
@@ -188,7 +183,7 @@ func writeLen[B: not RlpLenBuf](w: var RlpBufWriter[B], len: int, marker: static
     w.writeInt(uint(len), lenBytes)
 
 template writeLen(w: var RlpBufWriter[RlpLenBuf], lenParam: int, _: static byte) =
-  w.buf.len += lenLen(lenParam)
+  w.buf.len += prefixLength(lenParam)
 
 template writeBlobLen(w: var RlpBufWriter, len: int) =
   w.writeLen(len, BLOB_START_MARKER)
@@ -243,7 +238,7 @@ template withListLen*(
     w.buf.first = LIST_START_MARKER
     w.buf.len += 1
   else:
-    w.buf.len += lenLen(contentLen)
+    w.buf.len += prefixLength(contentLen)
 
 template withListLen*[B: not RlpLenBuf](
     w: var RlpBufWriter[B], ww: untyped{nkIdent}, body: untyped
@@ -323,7 +318,7 @@ template appendImpl[N: static int](
     w.buf.first = data[0]
     w.buf.len += (if data[0] < BLOB_START_MARKER: 1 else: 2)
   else:
-    const len = lenLen(N) + N
+    const len = prefixLength(N) + N
     w.buf.len += len
 
 func appendImpl[B: not RlpLenBuf](w: var RlpBufWriter[B], i: SomeUnsignedInt) =
@@ -348,7 +343,7 @@ func appendImpl(w: var RlpBufWriter[RlpLenBuf], iParam: SomeUnsignedInt) =
     w.buf.len += 1
   else:
     let needed = i.shortBELen
-    w.buf.len += lenLen(needed) + needed
+    w.buf.len += prefixLength(needed) + needed
 
 func appendImpl[B: not RlpLenBuf](w: var RlpBufWriter[B], i: StUint) =
   mixin writeInt
@@ -371,9 +366,9 @@ func appendImpl(w: var RlpBufWriter[RlpLenBuf], iParam: StUint) =
           byte(i)
       w.buf.len += 1
     else:
-      w.buf.len += lenLen(needed) + needed
+      w.buf.len += prefixLength(needed) + needed
   else:
-    w.buf.len += lenLen(needed) + needed
+    w.buf.len += prefixLength(needed) + needed
 
 func appendImpl(
   w: var RlpBufWriter, i: StInt
@@ -499,7 +494,7 @@ func appendAsBlob*(w: var RlpBufWriter[RlpLenBuf], value: auto) =
     skipLen = (contentLen == 1) and (w.buf.first < BLOB_START_MARKER)
 
   if not skipLen:
-    w.buf.len += lenLen(contentLen)
+    w.buf.len += prefixLength(contentLen)
   w.book.commit(slot, contentLen)
 
 func appendAsBlob*[B: not RlpLenBuf](w: var RlpBufWriter[B], value: auto) =
@@ -575,10 +570,10 @@ template maxLenImpl(_: type enum): int =
   9
 
 template maxLenImpl(T: type SomeUnsignedInt): int =
-  lenLen(sizeof(T)) + sizeof(T)
+  prefixLength(sizeof(T)) + sizeof(T)
 
 template maxLenImpl(T: type StUint): int =
-  lenLen(sizeof(T)) + sizeof(T)
+  prefixLength(sizeof(T)) + sizeof(T)
 
 template maxLenImpl[O](T: type Opt[O]): int =
   mixin maxLen
@@ -595,7 +590,7 @@ func maxLenImpl[N, T](_: type[ArrayBuf[N, T] | array[N, T]]): int =
     -1
   else:
     const content = N * ml
-    lenLen(content) + content
+    prefixLength(content) + content
 
 func maxLenImpl(T: type[object | tuple]): int =
   mixin maxLen
@@ -609,7 +604,7 @@ func maxLenImpl(T: type[object | tuple]): int =
       content += ml
 
   enumerateRlpFieldTypes(T, op)
-  lenLen(content) + content
+  prefixLength(content) + content
 
 template withPreallocated*(
     _: type RlpBuf,
