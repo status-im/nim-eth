@@ -22,6 +22,9 @@
 
 import std/[os, strutils]
 
+when not defined(rapidhashFast):
+  {.passC: "-DRAPIDHASH_PROTECTED".}
+
 const
   RAPIDHASH_HEADER = currentSourcePath.rsplit({DirSep, AltSep}, 1)[0] &
     "/rapidhash.h"
