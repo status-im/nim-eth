@@ -8,7 +8,7 @@
 {.push raises: [], checks: off.}
 
 import
-  "."/[addresses_rlp, base_rlp, hashes_rlp, transactions],
+  ./[addresses_rlp, base_rlp, hashes_rlp, transactions],
   ../rlp,
   ../rlp/[length_writer, two_pass_writer, hash_writer]
 

@@ -7,9 +7,9 @@
 
 {.push raises: [].}
 
-import ./[addresses, base, headers, transactions]
+import ./[addresses, base, hashes, headers, transactions]
 
-export addresses, base, headers, transactions
+export addresses, base, hashes, headers, transactions
 
 type
   Withdrawal* = object # EIP-4895
@@ -29,8 +29,7 @@ type
     uncles*: seq[Header]
     withdrawals*: Opt[seq[Withdrawal]] # EIP-4895
 
-const EMPTY_UNCLE_HASH* =
-  hash32"1dcc4de8dec75d7aab85b567b6ccd41ad312451b948a7413f0a142fd40d49347"
+const EMPTY_UNCLE_HASH* = EMPTY_LIST_HASH
 
 func init*(T: type Block, header: sink Header, body: sink BlockBody): T =
   T(
