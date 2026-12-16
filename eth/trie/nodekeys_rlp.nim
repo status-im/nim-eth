@@ -24,7 +24,13 @@
 
 {.push raises: [].}
 
-import ../common/hashes, ../keccak/keccak, ../rlp, ../rlp/buf_writer, ./nodekeys
+import
+  stew/arrayops,
+  ../common/hashes,
+  ../keccak/keccak,
+  ../rlp,
+  ../rlp/buf_writer,
+  ./nodekeys
 
 export nodekeys, rlp, buf_writer
 
@@ -84,7 +90,8 @@ func finish*(b: var NodeKeyBuf): NodeKey =
   ## a consumed sponge and produces a wrong result.
   if b.totalLen < 32:
     # The whole encoding fits in a short node key - it is already collected
-    result = NodeKey.fromShortBytes(b.buf.toOpenArray(0, b.totalLen - 1))
+    result =
+      NodeKey(buf: array[33, byte].initCopyFrom(b.buf.toOpenArray(0, b.totalLen - 1)))
   else:
     if b.totalLen < b.buf.len:
       # No block was ever flushed - the buffer holds exactly `totalLen` bytes
@@ -139,9 +146,7 @@ template appendLeaf*(w: var RlpBufWriter, keyPfx: openArray[byte], value: auto) 
     ww.append(keyPfx)
     ww.appendAsBlob(value)
 
-template appendExt*(
-    w: var RlpBufWriter, keyPfx: openArray[byte], value: NodeKey
-) =
+template appendExt*(w: var RlpBufWriter, keyPfx: openArray[byte], value: NodeKey) =
   ## Build a extension node which is a list of 2 items:
   ## * the hex-prefix-encoded part of the key that should be compressed
   ## * the node key of the link to the branch node that follows

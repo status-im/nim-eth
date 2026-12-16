@@ -56,7 +56,7 @@ type NodeKey* = object
   ## The shortest possible list of two empty blobs is 3 which we use as a
   ## cutoff, but practically such nodes cannot exist in the MPT - they will
   ## always be longer.
-  buf: array[33, byte]
+  buf*: array[33, byte]
     # The content of this buffer is a little bit quirky: the first byte
     # contains the RLP prefix (blob/list) which makes it easy to stream to
     # RLP encoders except for void blobs where it's 0 (to allow `NodeKey()`
