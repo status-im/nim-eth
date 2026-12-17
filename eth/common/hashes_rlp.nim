@@ -7,9 +7,9 @@
 
 {.push raises: [].}
 
-import ./hashes, ../rlp
+import ./[base_rlp, hashes], ../rlp
 
-export hashes, rlp
+export base_rlp, hashes, rlp
 
 proc read*(rlp: var Rlp, T: type Hash32): Hash32 {.raises: [RlpError].} =
   Hash32(rlp.read(type(result.data)))

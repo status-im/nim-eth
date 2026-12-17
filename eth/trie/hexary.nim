@@ -7,18 +7,14 @@
 
 {.push raises: [].}
 
-import std/tables, ../rlp, ./[trie_defs, nibbles, db], ../rlp/defs
+import std/tables, ../rlp, ./[trie_defs, nibbles, db, nodekeys], ../rlp/defs
 
 type
-  TrieNodeKey = object
-    hash: Hash32
-    usedBytes: uint8
-
   DB = TrieDatabaseRef
 
   HexaryTrie* = object
     db*: DB
-    root: TrieNodeKey
+    root: NodeKey
     isPruning: bool
 
   SecureHexaryTrie* = distinct HexaryTrie
@@ -28,13 +24,6 @@ type
     # operate if its database has been tampered with. A swift crash
     # will be a more appropriate response.
 
-template len(key: TrieNodeKey): int =
-  key.usedBytes.int
-
-template asDbKey(k: TrieNodeKey): untyped =
-  doAssert k.usedBytes == 32
-  k.hash.data
-
 proc expectHash(r: Rlp): seq[byte] {.raises: [RlpError].} =
   result = r.toBytes
   if result.len != 32:
@@ -43,18 +32,14 @@ proc expectHash(r: Rlp): seq[byte] {.raises: [RlpError].} =
       "RLP expected to be a Keccak hash value, but has an incorrect length",
     )
 
-proc dbPut(db: DB, data: openArray[byte]): TrieNodeKey {.gcsafe, raises: [].}
+proc dbPut(db: DB, data: openArray[byte]): NodeKey {.gcsafe, raises: [].}
 
 template get(db: DB, key: Rlp): seq[byte] =
   db.get(key.expectHash)
 
-converter toTrieNodeKey(hash: Hash32): TrieNodeKey =
-  result.hash = hash
-  result.usedBytes = 32
-
 proc initHexaryTrie*(db: DB, rootHash: Hash32, isPruning = true): HexaryTrie =
   result.db = db
-  result.root = rootHash
+  result.root = NodeKey.fromBytes(rootHash.data).value
   result.isPruning = isPruning
 
 template initSecureHexaryTrie*(
@@ -71,10 +56,10 @@ template initSecureHexaryTrie*(db: DB, isPruning = true): SecureHexaryTrie =
   SecureHexaryTrie initHexaryTrie(db, isPruning)
 
 proc rootHash*(t: HexaryTrie): Hash32 =
-  t.root.hash
+  t.root.to(Hash32)
 
 proc rootHashHex*(t: HexaryTrie): string =
-  $t.root.hash
+  $t.root.to(Hash32)
 
 template prune(t: HexaryTrie, x: openArray[byte]) =
   if t.isPruning:
@@ -83,17 +68,11 @@ template prune(t: HexaryTrie, x: openArray[byte]) =
 proc isPruning*(t: HexaryTrie): bool =
   t.isPruning
 
-proc getLocalBytes(x: TrieNodeKey): seq[byte] =
-  ## This proc should be used on nodes using the optimization
-  ## of short values within the key.
-  doAssert x.usedBytes < 32
-  x.hash.data[0 ..< x.usedBytes]
-
-template keyToLocalBytes(db: DB, k: TrieNodeKey): seq[byte] =
-  if k.len < 32:
-    k.getLocalBytes
+template keyToLocalBytes(db: DB, k: NodeKey): seq[byte] =
+  if k.isHash:
+    db.get(k.data)
   else:
-    db.get(k.asDbKey)
+    @(k.data)
 
 template extensionNodeKey(r: Rlp): auto =
   NibblesBuf.fromHexPrefix r.listElem(0).toBytes
@@ -102,7 +81,7 @@ proc getAux(
   db: DB, nodeRlp: Rlp, path: NibblesBuf
 ): seq[byte] {.gcsafe, raises: [RlpError].}
 
-proc getAuxByHash(db: DB, node: TrieNodeKey, path: NibblesBuf): seq[byte] {.raises: [RlpError].} =
+proc getAuxByHash(db: DB, node: NodeKey, path: NibblesBuf): seq[byte] {.raises: [RlpError].} =
   var nodeRlp = rlpFromBytes keyToLocalBytes(db, node)
   return getAux(db, nodeRlp, path)
 
@@ -380,15 +359,15 @@ proc dbDel(t: var HexaryTrie, data: openArray[byte]) =
   if data.len >= 32:
     t.prune(data.keccak256.data)
 
-proc dbPut(db: DB, data: openArray[byte]): TrieNodeKey {.raises: [].} =
-  result.hash = data.keccak256
-  result.usedBytes = 32
-  put(db, result.asDbKey, data)
+proc dbPut(db: DB, data: openArray[byte]): NodeKey {.raises: [].} =
+  let key = data.keccak256
+  put(db, key.data, data)
+  NodeKey.fromBytes(key.data).value
 
 proc appendAndSave(rlpWriter: var RlpWriter, data: openArray[byte], db: DB) =
   if data.len >= 32:
     var nodeKey = dbPut(db, data)
-    rlpWriter.append(nodeKey.hash)
+    rlpWriter.append(nodeKey.data)
   else:
     rlpWriter.appendRawBytes(data)
 
@@ -577,7 +556,7 @@ proc del*(self: var HexaryTrie, key: openArray[byte]) {.raises: [RlpError].} =
   var newRootBytes = self.deleteAt(rootRlp, NibblesBuf.fromBytes(key))
   if newRootBytes.len > 0:
     if rootBytes.len < 32:
-      self.prune(self.root.asDbKey)
+      self.prune(self.root.data)
     self.root = self.db.dbPut(newRootBytes)
 
 proc mergeAt(
@@ -710,7 +689,7 @@ proc put*(self: var HexaryTrie, key, value: openArray[byte]) {.raises: [RlpError
     self.del key
     return
 
-  let root = self.root.hash
+  let root = self.root.to(Hash32)
 
   var rootBytes = self.db.get(root.data)
   doAssert rootBytes.len > 0

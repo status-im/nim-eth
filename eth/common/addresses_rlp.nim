@@ -7,9 +7,9 @@
 
 {.push raises: [].}
 
-import ./addresses, ../rlp
+import ./[addresses, base_rlp, hashes_rlp], ../rlp
 
-export addresses, rlp
+export addresses, base_rlp, hashes_rlp, rlp
 
 proc read*[T: Address](rlp: var Rlp, _: type T): T {.raises: [RlpError].} =
   T(rlp.read(type(result.data)))

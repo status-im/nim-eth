@@ -7,11 +7,11 @@
 
 {.push raises: [].}
 
-import ./[addresses_rlp, base_rlp, hashes_rlp, receipts], ../rlp
+import ./[addresses_rlp, base_rlp, hashes_rlp, receipts, transactions_rlp], ../rlp
 
 from stew/objects import checkedEnumAssign
 
-export addresses_rlp, base_rlp, hashes_rlp, receipts, rlp
+export addresses_rlp, base_rlp, hashes_rlp, receipts, rlp, transactions_rlp
 
 proc appendFields*(w: var (RlpWriter | RlpBufWriter), rec: FrameReceipt) =
   ## The list content of a frame receipt's encoding - the gas values are
