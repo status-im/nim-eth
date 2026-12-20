@@ -160,8 +160,8 @@ proc appendTxEip8141(w: var SomeRlpWriter, tx: Transaction) =
             h.update(keccak256(frame.data.toOpenArray(proofStart, frame.data.len-1)).data)
       signatureHash = when typeof(w) is RlpBufWriter: RlpBuf.computeHashForSigning(tx, true)
                       else: rlpHashForSigning(tx, true)
-    w.append(witnessHash)
     w.append(signatureHash)
+    w.append(witnessHash)
   else:
     w.append(tx.chainId)
     w.append(tx.nonceKeys)
