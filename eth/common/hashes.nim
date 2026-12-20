@@ -84,12 +84,19 @@ template to*(v: Hash32, _: type MDigest[256]): MDigest[256] =
   tmp
 
 const
-  emptyKeccak256* =
-    hash32"c5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470"
+  EMPTY_KECCAK256_HASH* = hash32"c5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470"
     ## Hash value of `keccak256([])`, ie the empty string
-  emptyRoot* = hash32"56e81f171bcc55a6ff8345e692c0f86e5b48e01b996cadc001622fb5e363b421"
-    ## Hash value of `keccak256(rlp(null))` which corresponds to the encoding
-    ## of an empty MPT trie
+  EMPTY_ROOT_HASH* = hash32"56e81f171bcc55a6ff8345e692c0f86e5b48e01b996cadc001622fb5e363b421"
+    ## Hash value of `keccak256([0x80'u8)` (EMPTY_RLP_BLOB) which also is the
+    ## encoding of an empty MPT root or void node from whihc this name is derived
+  EMPTY_LIST_HASH* = hash32"1dcc4de8dec75d7aab85b567b6ccd41ad312451b948a7413f0a142fd40d49347"
+    ## Hash value of `keccak256([0xc0'u8)` (EMPTY_RLP_LIST) which appears with
+    ## RLP lists that have no entries (ommers ets)
+  emptyKeccak256* {.deprecated.} = EMPTY_KECCAK256_HASH
+    # same as above - prefer the upper-case name which has more usages
+  emptyRoot* = EMPTY_ROOT_HASH
+    # same as above - prefer the upper-case name to avoid confusion with SSZ tree roots
+    # this one is not deprecated (yet) to avoid big downstream changes
 
 func keccak256*(input: openArray[byte]): Hash32 {.noinit.} =
   when nimvm:

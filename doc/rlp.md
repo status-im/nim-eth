@@ -91,6 +91,110 @@ As an alternative short-cut, you can also call `encode` on an arbitrary value
 once and directly obtain the final RLP bytes. `encodeList(varargs)` is another
 short-cut for creating RLP lists.
 
+### Buffered encoding (`RlpBufWriter`)
+
+The `RlpBufWriter` encoder has no `startList`/`wrapEncoding`: the byte
+length of every list must be known before its marker is written. The length
+computation is handled by bookkeeping: the `RlpBuf` entry points run a
+length-only pass that records the content length of every list boundary
+in fixed-size inline storage, and the write pass consumes those records - so
+the value is traversed exactly twice, regardless of nesting depth. Values
+that exceed the bookkeeping (more boundaries than it can record) fall back
+to a recursive length computation - still correct, slower for those
+boundaries. The `RlpBuf` type provides the high-level entry points:
+
+- `RlpBuf.encode(v)` - the RLP bytes, using an allocation-free `ArrayBuf`
+  when the maximum encoded size is known at compile time, otherwise a `seq`
+  (generic code over the result must handle both - `ArrayBuf.data()` yields
+  the bytes).
+- `RlpBuf.len(v)` - the length in bytes of the RLP encoding of `v`.
+- `RlpBuf.computeHash(v)` - the keccak256 hash of the RLP encoding of `v`.
+
+To encode with a `RlpBufWriter` directly, create it with one of the storages
+(`RlpPreallocated`, `RlpHashBuf`, or `RlpLenBuf` for a length-only pass)
+and call `append` (overloaded like the old API) on it.
+
+For a type whose encoding is a plain list of its fields, the generic object
+`append` precomputes the field length with a length-only pass and writes the
+list marker. For a type whose encoding differs (a type-dependent field set,
+a detached type byte, a nested list, ...), provide an `append` overload that
+writes the list marker itself (via `withListLen`)
+and an `appendFields` overload for the list content. See `appendFields`
+below.
+
+Because the value is traversed twice, `append`/`appendFields`/`appendItem`
+overloads must be side-effect-free and must not contain control flow such as
+`return`. The entry points (`RlpBuf.encode`/`len`/`computeHash`) are
+`func`s, so the compiler rejects side effects - but it does not reject an
+early `return` inside an inlined `withListLen` body: that would skip the
+bookkeeping commit and silently corrupt the lengths of everything that
+follows.
+
+The `RlpBuf` entry points are the preferred way to encode: no length
+book-keeping by the caller, purity enforced, and faster than the streaming
+API for one-shot encoding. Reach for `RlpWriter`/`initRlpWriter` when
+building a value incrementally (the `RlpBuf` writers have no incremental
+mode with book-keeping), or when you need `encodeList`'s varargs shape.
+
+### Custom field serialization (`appendFields`)
+
+The `appendFields` proc is the extension point for custom serialization of
+object fields with the `RlpBufWriter` API. By default it appends each field in
+declaration order (honoring `rlpIgnore`/`rlpCustomSerialization` and omitting
+trailing absent `Opt` fields), mirroring the generic field encoder. Override it
+with a `proc appendFields(w: var RlpBufWriter, x: T)` for a type whose field
+encoding differs from its field declaration. The override is picked up by the
+generic object `append` and must be safe to run on a length-only writer (it is
+run once for the length pass and once for the data pass), side-effect-free,
+and without control flow such as `return`:
+
+``` nim
+type
+  MyType = object
+    a: uint64
+    b: uint64
+    c: string
+
+proc appendFields*(w: var RlpBufWriter, x: MyType) =
+  w.append(x.a)
+  w.append((x.b, x.c))  # nested list of two
+```
+
+The built-in types with custom encodings (`Transaction`, `Receipt`,
+`StoredReceipt`, `TransactionFrame`, `Authorization`, `BlockHashOrNumber`, ...)
+provide `appendFields`/`append` overloads this way, so `RlpBuf.encode`/`len`/
+`computeHash` produce the same bytes as the old `RlpWriter` API.
+
+An override that emits more bytes than the default field-derived bound
+accounts for (e.g. `appendAsBlob`, which adds a length prefix) must come
+with a matching `RlpBuf.maxLen` override: `RlpBuf.encode` trusts `maxLen`
+as a hard upper bound and writes without bounds checks, so an
+under-estimate is memory-unsafe, not merely wasteful.
+
+### Custom list-item serialization (`appendItem`)
+
+The `appendItem` template is the extension point for custom serialization of
+individual items in the default seq/openArray writer. By default it just calls
+`append` on the item. Override it with a `proc appendItem(w: var RlpBufWriter,
+item: T)` for a type whose list items need a different encoding than their
+standalone encoding - the receipt case being the canonical example, where a
+legacy receipt is appended as-is but a typed receipt is wrapped in an extra
+blob layer. The override is picked up by the default seq/openArray `append`
+and must be safe to run on a length-only writer, side-effect-free, and
+without control flow such as `return`:
+
+``` nim
+proc appendItem*(w: var RlpBufWriter, rec: Receipt) =
+  if rec.receiptType == LegacyReceipt:
+    w.append(rec)
+  else:
+    w.appendAsBlob(rec)  # typed receipts are wrapped in a blob
+```
+
+With this override in place, `append(w, receipts)` for a `seq[Receipt]` needs
+no dedicated overload - the generic seq writer applies `appendItem` to each
+item.
+
 ### Object serialization
 
 As previously explained, generic procs such as `read`, `append`, `encode` and
@@ -119,6 +223,32 @@ var t2 = bytes.decode(Transaction)
 In rare circumstances, you may need to serialize the same field type
 differently depending on the enclosing object type. You can use the
 `rlpCustomSerialization` pragma to achieve this.
+
+### Acknowledging RLP object encoding (`isRlpObject`)
+
+When a type is encoded with the generic field encoder, the library emits a
+compile-time warning if no `isRlpObject` overload has been declared for it.
+This catches the common mistake of forgetting to import a file that defines a
+custom RLP serializer for a type, causing a silent fallback to the generic
+field encoder.
+
+To suppress the warning, declare an `isRlpObject` overload returning `true`
+for your type. The recommended convention is to declare it in the same file
+as the type's custom RLP serializer (its `append`/`read` overloads), so that
+if the serializer's file is not imported, the overload disappears with it and
+the warning fires again.
+
+Types that intentionally use the generic field encoder should also declare
+this overload (next to the type definition) to suppress the warning:
+
+``` nim
+type
+  MyType = object
+    x: uint64
+    y: string
+
+func isRlpObject*(T: type MyType): bool = true
+```
 
 ### Optional fields
 

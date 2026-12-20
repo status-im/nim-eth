@@ -20,8 +20,7 @@ type Account* = object
   codeHash*: Hash32
 
 const
-  EMPTY_ROOT_HASH* = emptyRoot
-  EMPTY_CODE_HASH* = emptyKeccak256
+  EMPTY_CODE_HASH* = EMPTY_KECCAK256_HASH
 
 func init*(
     T: type Account,

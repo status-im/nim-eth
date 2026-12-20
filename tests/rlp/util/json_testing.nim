@@ -13,7 +13,7 @@ import
   stew/byteutils,
   ../../../eth/rlp
 
-proc append(output: var RlpWriter, js: JsonNode) =
+proc append(output: var RlpWriter, js: JsonNode) {.gcsafe.} =
   case js.kind
   of JNull, JFloat, JObject:
     raiseAssert "Unsupported JSON value type " & $js.kind

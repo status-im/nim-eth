@@ -6,9 +6,9 @@
 # at your option. This file may not be copied, modified, or distributed except according to those terms.
 #
 ## Discovery v5 packet encoding as specified at
-## https://github.com/ethereum/devp2p/blob/master/discv5/discv5-wire.md#packet-encoding
+## https://github.com/ethereum/network-specs/blob/master/discovery/discv5/discv5-wire.md#packet-encoding
 ## And handshake/sessions as specified at
-## https://github.com/ethereum/devp2p/blob/master/discv5/discv5-theory.md#sessions
+## https://github.com/ethereum/network-specs/blob/master/discovery/discv5/discv5-theory.md#sessions
 ##
 
 {.push raises: [].}

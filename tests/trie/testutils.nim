@@ -33,16 +33,6 @@ proc randBytes*(len: int): seq[byte] =
   result = newSeq[byte](len)
   discard randomBytes(result[0].addr, len)
 
-func toBytesRange*(str: string): seq[byte] =
-  var s: seq[byte]
-  if str[0] == '0' and str[1] == 'x':
-    s = fromHex(str.substr(2))
-  else:
-    s = newSeq[byte](str.len)
-    for i in 0 ..< str.len:
-      s[i] = byte(str[i])
-  result = s
-
 proc randPrimitives*[T](val: int): T =
   when T is string:
     randString(val)

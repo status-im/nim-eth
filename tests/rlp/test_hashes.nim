@@ -50,9 +50,7 @@ proc encodeAndHash[T](v: T): Hash32 =
 suite "test simulatneous encoding and hashing using hash writer":
   test "sanity check - Transaction":
     let hashedTx = encodeAndHash(myTx)
-    # sigh, since TxEip8141, tx hash is not computed using computeRlpHash
-    # anymore, although it still works for older tx types.
-    #check rlp.computeRlpHash(myTx) == hashedTx
+    check rlp.computeRlpHash(myTx) == hashedTx
   test "sanity check - Transaction":
     let hashedBlockSeq = encodeAndHash(blkSeq)
     check rlp.computeRlpHash(blkSeq) == hashedBlockSeq

@@ -7,7 +7,7 @@
 
 {.push raises: [].}
 
-import "."/[addresses, base, hashes]
+import ./[addresses, base, hashes]
 
 export addresses, base, hashes
 

@@ -6,7 +6,8 @@ import
   std/strutils,
   serialization/testing/generic_suite,
   ../../eth/common/[eth_types, eth_types_json_serialization],
-  ../../eth/common/eth_types_rlp
+  ../../eth/common/eth_types_rlp,
+  ../../eth/rlp/defs
 
 func `==`*(lhs, rhs: BlockHashOrNumber): bool =
   if lhs.isHash != rhs.isHash:
@@ -192,5 +193,5 @@ suite "Bytes":
 suite "Hashes":
   test "constants":
     check:
-      emptyKeccak256 == keccak256(default(array[0, byte]))
-      emptyRoot == keccak256([byte 128])
+      EMPTY_KECCAK256_HASH == keccak256(default(array[0, byte]))
+      EMPTY_ROOT_HASH == keccak256(EMPTY_RLP_BLOB)

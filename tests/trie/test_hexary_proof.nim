@@ -14,7 +14,9 @@ import
   unittest2,
   stint,
   stew/byteutils,
-  ../../eth/trie/[hexary, db, trie_defs, hexary_proof_verification]
+  ../../eth/trie/[hexary, db, hexary_proof_verification],
+  ../../eth/rlp/defs,
+  ../../eth/common/hashes
 
 proc getKeyBytes(i: int): seq[byte] =
   @(u256(i).toBytesBE())
@@ -70,9 +72,9 @@ suite "MPT trie proof verification":
       res = verifyMptProof(proof, trie.rootHash, "not-exist".toBytes, "not-exist".toBytes)
 
     check:
-      trie.rootHash == keccak256(emptyRlp)
+      trie.rootHash == EMPTY_ROOT_HASH
       proof.len() == 1 # Note that the Rust implementation returns an empty list for this scenario
-      proof == @[emptyRlp]
+      proof == @[@EMPTY_RLP_BLOB]
       res.kind == InvalidProof
 
   test "Validate proof for one element trie":

@@ -8,9 +8,7 @@
 {.push raises: [], gcsafe.}
 
 import
-  ./[addresses_rlp, base_rlp, block_access_lists, hashes_rlp],
-  ../rlp,
-  ../rlp/results
+  ./[addresses_rlp, base_rlp, block_access_lists, hashes_rlp], ../rlp, ../rlp/results
 
 export addresses_rlp, base_rlp, block_access_lists, hashes_rlp, rlp, results
 
@@ -25,3 +23,5 @@ func decode*(T: type BlockAccessList, bytes: openArray[byte]): Result[T, string]
     ok(rlp.decode(bytes, T))
   except RlpError as e:
     err(e.msg)
+
+template isRlpObject*(T: type BlockAccessList): bool = true

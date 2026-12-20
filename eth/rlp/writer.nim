@@ -5,32 +5,32 @@
 #   * Apache v2 license (license terms in the root directory or at https://www.apache.org/licenses/LICENSE-2.0).
 # at your option. This file may not be copied, modified, or distributed except according to those terms.
 
-{.push raises: [].}
+{.push gcsafe, raises: [].}
 
 import
   std/typetraits,
   pkg/results,
-  stew/[arraybuf, shims/macros],
-  ./priv/defs,
-  hash_writer,
-  length_writer,
-  two_pass_writer,
-  default_writer,
-  arraybuf_writer,
-  utils,
+  stew/[arraybuf, byteutils, shims/macros],
+  ./[
+    hash_writer, length_writer, two_pass_writer, default_writer, arraybuf_writer,
+    buf_writer, utils, object_serialization,
+  ],
   stint,
-  ../common/hashes
+  ../common/[base, hashes],
+  ../keccak/keccak
 
 from stew/objects import declval
 
-export arraybuf, default_writer, length_writer, two_pass_writer, hash_writer, arraybuf_writer
+export
+  arraybuf, default_writer, length_writer, two_pass_writer, hash_writer,
+  arraybuf_writer, buf_writer
 
 type
-  RlpWriter* = RlpDefaultWriter | RlpTwoPassWriter | RlpLengthTracker | RlpHashWriter | RlpArrayBufWriter
+  RlpWriter* =
+    RlpDefaultWriter | RlpTwoPassWriter | RlpLengthTracker | RlpHashWriter |
+    RlpArrayBufWriter
 
   RlpIntBuf* = ArrayBuf[9, byte] ## Small buffer for holding a single RLP-encoded integer
-
-const wrapObjsInList* = true
 
 const defaultWriterCapacity = 256
 
@@ -82,7 +82,7 @@ proc appendImpl[T](self: var RlpWriter, list: openArray[T]) =
 template innerType[T](_: type Opt[T]): typedesc =
   T
 
-func countNestedListsDepth(T: type): int {.compileTime.} =
+func countNestedListsDepth(T: type): int =
   mixin enumerateRlpFieldTypes
 
   template op(RT, fN, FieldType) {.used.} =
@@ -102,36 +102,6 @@ func countNestedListsDepth(T: type): int {.compileTime.} =
 func countNestedListsDepth[E](T: type openArray[E]): int =
   countNestedListsDepth(seq[E])
 
-func countOptionalFields(T: type): int {.compileTime.} =
-  mixin enumerateRlpFieldTypes
-
-  # closure signature matches the one in object_serialization.nim
-  template op(RT, fN, FieldType) {.used.} =
-    when FieldType is Opt:
-      inc result
-    else: # this will count only optional fields at the end
-      result = 0
-
-  enumerateRlpFieldTypes(T, op)
-
-proc validateOptionalFields(obj: object | tuple) =
-  ## Trailing optional fields are encoded by omission, so a present optional
-  ## field requires all trailing optional fields before it to be present.
-  mixin enumerateRlpFields
-
-  var missing: cstring = nil
-
-  template op(RT, fN, f) {.used.} =
-    when f is Opt:
-      if f.isSome:
-        doAssert missing == nil, $missing & " expected"
-      elif missing == nil:
-        missing = cstring(fN)
-    else:
-      doAssert missing == nil, $missing & " expected"
-
-  enumerateRlpFields(obj, op)
-
 proc countFieldsRuntime(obj: object | tuple): int =
   mixin enumerateRlpFields
 
@@ -148,9 +118,7 @@ proc countFieldsRuntime(obj: object | tuple): int =
   enumerateRlpFields(obj, op)
   result += numOptionals
 
-proc appendRecordType*(
-    self: var RlpWriter, obj: object | tuple, wrapInList = wrapObjsInList
-) =
+proc appendRecordType*(self: var RlpWriter, obj: object | tuple, wrapInList = true) =
   mixin enumerateRlpFields, append
 
   type ObjType = type obj
@@ -222,14 +190,9 @@ proc encode*[T](v: T): seq[byte] =
     writer.append(v)
     move(writer.finish)
 
-from ../common/transactions import Transaction
-  
-proc computeRlpHash*[T](v: T): Hash32 =  
+proc computeRlpHash*[T](v: T): Hash32 =
   mixin append
 
-  when T is Transaction:
-    {.fatal: "Transaction not allowed to compute rlpHash using this function, use computeTxHash instead".}
-    
   withTracker(v):
     var writer = initHashWriter(tracker)
     writer.append(v)
@@ -243,11 +206,11 @@ func encodeInt*(i: SomeUnsignedInt): RlpIntBuf =
   elif i < typeof(i)(BLOB_START_MARKER):
     buf.add byte(i)
   else:
-    let bytesNeeded = uint64(i).bytesNeeded
+    let shortBELen = uint64(i).shortBELen
 
-    buf.add(BLOB_START_MARKER + byte(bytesNeeded))
-    buf.setLen(buf.len + bytesNeeded)
-    buf.writeBigEndian(i, buf.len - 1, bytesNeeded)
+    buf.add(BLOB_START_MARKER + byte(shortBELen))
+    buf.setLen(buf.len + shortBELen)
+    buf.writeBigEndian(i, buf.len - 1, shortBELen)
 
   buf
 

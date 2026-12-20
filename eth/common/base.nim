@@ -18,7 +18,7 @@
 ## exceeded in the foreseeable future.
 
 import
-  std/[hashes, macros, typetraits],
+  std/[hashes, macros],
   stint,
   results,
   stew/[assign2, byteutils, endians2],
@@ -62,10 +62,10 @@ template to*[N: static int](v: array[N, byte], T: type FixedBytes[N]): untyped =
   FixedBytes[sizeof(v)](v)
 
 template data*[N: static int](v: FixedBytes[N]): array[N, byte] =
-  distinctBase(v)
+  array[N, byte](v)
 
 template `data=`*[N: static int](a: FixedBytes[N], b: array[N, byte]) =
-  assign(distinctBase(a), b)
+  assign(array[N, byte](a), b)
 
 func copyFrom*[N: static int](T: type FixedBytes[N], v: openArray[byte], start = 0): T =
   ## Copy up to N bytes from the given openArray, starting at `start` and
