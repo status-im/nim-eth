@@ -434,3 +434,24 @@ suite "Transaction decoding":
     p.fields[9] = w.finish()
     expect MalformedRlpError:
       discard rlp.decode(p.toBytes(), Transaction)
+
+  test "Frame tx with nonce keys":
+    let tx = Transaction(
+      txType:    TxEip8141,
+      chainId:   chainId(1),
+      nonceKeys: @[0.u256],
+      sender:    source,
+      frames:    @[TransactionFrame()])
+    expect MalformedRlpError:
+      discard rlp.decode(rlp.encode(tx), Transaction)
+
+  test "Frame tx frame count":
+    var tx = Transaction(
+      txType:  TxEip8141,
+      chainId: chainId(1),
+      sender:  source,
+      frames:  newSeq[TransactionFrame](64))
+    check rlp.decode(rlp.encode(tx), Transaction).frames.len == 64
+    tx.frames.add TransactionFrame()
+    expect MalformedRlpError:
+      discard rlp.decode(rlp.encode(tx), Transaction)

@@ -54,7 +54,6 @@ const
   accesses = @[AccessPair(address: source, storageKeys: @[storageKey])]
   abcdef = hexToSeqByte("abcdef")
   digest = hash32"010657f37554c781402a22917dee2f75def7ab966d7b770905398eba3c444014"
-  signer20 = hexToSeqByte("095e7baea6a6c7c4c2dfeb977efac326af552d87")
   authList = @[
     Authorization(
       chainID: chainId(1),
@@ -165,21 +164,10 @@ func tx8141(i: int): Transaction =
         data: abcdef,
       )
     ],
-    signatures:
-      @[FrameSignature(scheme: 1, signer: signer20, msg: @[4, 5], signature: @[6, 7])],
     maxFeePerGas: 10.u256,
     maxPriorityFeePerGas: 42.u256,
     versionedHashes: @[digest],
   )
-
-func tx8141SigEmptyMsg(i: int): Transaction =
-  ## Like `tx8141`, but the frame signature has an empty message - the
-  ## signing payload then encodes the signature length (not the signature
-  ## itself) as the last element of the signature list.
-  var tx = tx8141(i)
-  tx.signatures =
-    @[FrameSignature(scheme: 1, signer: signer20, msg: @[], signature: @[6, 7])]
-  tx
 
 func frame(targetSome: bool): TransactionFrame =
   TransactionFrame(
@@ -194,18 +182,6 @@ func frame(targetSome: bool): TransactionFrame =
     stateGasLimit: 200.GasInt,
     value: 5.u256,
     data: abcdef,
-  )
-
-func sig(msgEmpty: bool): FrameSignature =
-  FrameSignature(
-    scheme: 1,
-    signer: signer20,
-    msg:
-      if msgEmpty:
-        @[]
-      else:
-        @[4, 5],
-    signature: @[6, 7],
   )
 
 func rec(t: ReceiptType, isHash: bool = false): Receipt =
@@ -288,8 +264,8 @@ suite "rlp custom types (RlpBufWriter vectors)":
         "0x04f881010102030494095e7baea6a6c7c4c2dfeb977efac326af552d870583abcdeff838f7940000000000000000000000000000000000000001e1a00000000000000000000000000000000000000000000000000000000000000000dbda01940000000000000000000000000000000000000001020304051c84499602d285024cb016ea"
       tx7702Hash = "0x1e2273016b744a8e09621320ca7ce4c8cc70c26f81963fa79a5cb03ce537e9a9"
       tx8141Enc =
-        "0x06f87f01c2010207940000000000000000000000000000000000000001e1e0010294095e7baea6a6c7c4c2dfeb977efac326af552d87c36481c80583abcdefdddc0194095e7baea6a6c7c4c2dfeb977efac326af552d87820405820607c20a2ae1a0010657f37554c781402a22917dee2f75def7ab966d7b770905398eba3c444014"
-      tx8141Hash = "0xfec20d6a2f888a37a02e5e4bf1b56732b2e11208b7da17cb2da48af9e3ea93a8"
+        "0x06f86101c2010207940000000000000000000000000000000000000001e1e0010294095e7baea6a6c7c4c2dfeb977efac326af552d87c36481c80583abcdefc20a2ae1a0010657f37554c781402a22917dee2f75def7ab966d7b770905398eba3c444014"
+      tx8141Hash = "0x956b8a4a962691cef969bd3b2124b7b8cb6c0e2c159fb212001fc87c487116aa"
 
     checkVector "legacy", txLegacy(1), txLegacyEnc, txLegacyHash
     checkVector "eip2930", tx2930(1), tx2930Enc, tx2930Hash
@@ -313,17 +289,9 @@ suite "rlp custom types (RlpBufWriter vectors)":
       frameNoneEnc = "0xcc010280c36481c80583abcdef"
       frameNoneHash =
         "0xb1fa4fa066c571f074495904c46935893f083f86596dd8efe70aad0dcb0b7f42"
-      sigMsgEnc = "0xdc0194095e7baea6a6c7c4c2dfeb977efac326af552d87820405820607"
-      sigMsgHash = "0xa37867b0e6429150aeab83de7c779ee6bbe7cdee35b9517c0ca75f08590c4ece"
-      sigMsgEmptyEnc = "0xda0194095e7baea6a6c7c4c2dfeb977efac326af552d8780820607"
-      sigMsgEmptyHash =
-        "0xf20aa316794a3e78016196847727f44e619f6dd6cbf5e435886a901b71b7c623"
 
     checkVector "frame target some", frame(true), frameSomeEnc, frameSomeHash
     checkVector "frame target none", frame(false), frameNoneEnc, frameNoneHash
-    checkVector "sig msg present", sig(false), sigMsgEnc, sigMsgHash
-    # empty msg + non-empty signature: last element is the signature length
-    checkVector "sig msg empty", sig(true), sigMsgEmptyEnc, sigMsgEmptyHash
 
   test "receipts":
     const
@@ -472,11 +440,9 @@ suite "rlp custom types (RlpBufWriter vectors)":
       sign7702True =
         "0xc920900be649941508d2ffafa14bc4d66f40de2d902a1667a7d347354c496ebd"
       sign8141False =
-        "0xfec20d6a2f888a37a02e5e4bf1b56732b2e11208b7da17cb2da48af9e3ea93a8"
+        "0x55cdf9953108c80869a087f77c692ab445dcf48b668f7415da06dbf5b6caa948"
       sign8141True =
-        "0xfec20d6a2f888a37a02e5e4bf1b56732b2e11208b7da17cb2da48af9e3ea93a8"
-      sign8141EmptyMsg =
-        "0x23accc3dc8198badbdb98a1a669dddc1d37e2169961b7e9539b6a50fbeb0f9cf"
+        "0x55cdf9953108c80869a087f77c692ab445dcf48b668f7415da06dbf5b6caa948"
 
     checkSigning "legacy eip155=false", txLegacy(1), false, signLegacyFalse
     checkSigning "legacy eip155=true", txLegacy(1), true, signLegacyTrue
@@ -490,10 +456,6 @@ suite "rlp custom types (RlpBufWriter vectors)":
     checkSigning "eip7702 eip155=true", tx7702(1), true, sign7702True
     checkSigning "eip8141 eip155=false", tx8141(1), false, sign8141False
     checkSigning "eip8141 eip155=true", tx8141(1), true, sign8141True
-    checkSigning "eip8141 empty msg sig eip155=false",
-      tx8141SigEmptyMsg(1), false, sign8141EmptyMsg
-    checkSigning "eip8141 empty msg sig eip155=true",
-      tx8141SigEmptyMsg(1), true, sign8141EmptyMsg
 
   test "appendFields extension point (synthetic type)":
     const
@@ -522,7 +484,7 @@ suite "rlp trie nodes (RlpBufWriter vectors)":
   # The old-API encoding of a trie leaf: a 2-item list of the key path and
   # the blob-wrapped value.
   proc oldLeafHash(keypath: openArray[byte], value: auto): Hash32 =
-    var tracker: DynamicRlpLengthTracker
+    var tracker: DynamicRlpLengthTracker[RlpHashWriter]
     tracker.initLengthTracker()
     tracker.startList(2)
     tracker.append(keypath)
@@ -646,7 +608,6 @@ suite "rlp maxLen (compile-time upper bound)":
       RlpBuf.maxLen(StoredReceipt) < 0
       RlpBuf.maxLen(FrameReceipt) < 0
       RlpBuf.maxLen(TransactionFrame) < 0
-      RlpBuf.maxLen(FrameSignature) < 0
       RlpBuf.maxLen(AccessList) < 0
       RlpBuf.maxLen(AccessPair) < 0
       RlpBuf.maxLen(Log) < 0
