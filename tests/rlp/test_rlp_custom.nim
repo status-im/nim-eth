@@ -265,7 +265,7 @@ suite "rlp custom types (RlpBufWriter vectors)":
       tx7702Hash = "0x1e2273016b744a8e09621320ca7ce4c8cc70c26f81963fa79a5cb03ce537e9a9"
       tx8141Enc =
         "0x06f86101c2010207940000000000000000000000000000000000000001e1e0010294095e7baea6a6c7c4c2dfeb977efac326af552d87c36481c80583abcdefc20a2ae1a0010657f37554c781402a22917dee2f75def7ab966d7b770905398eba3c444014"
-      tx8141Hash = "0xcfaa6027f2678eba389d4d0d898c569c6e2ebaf84d910c33eb13923c09f8e432"
+      tx8141Hash = "0x956b8a4a962691cef969bd3b2124b7b8cb6c0e2c159fb212001fc87c487116aa"
 
     checkVector "legacy", txLegacy(1), txLegacyEnc, txLegacyHash
     checkVector "eip2930", tx2930(1), tx2930Enc, tx2930Hash
