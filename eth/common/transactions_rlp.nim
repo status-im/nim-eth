@@ -136,6 +136,7 @@ proc append*(w: var RlpWriter, x: TransactionFrame) =
 const
   EIP8141_PROOF_MODE* = 3
   EIP8141_PROOF_CLAIM_LENGTH* = 64
+  EIP8141_MAX_FRAMES* = 64
 
 template isHashWriter(_: type): bool = false
 template isHashWriter(_: type RlpBufWriter[RlpHashBuf]): bool = true
@@ -152,16 +153,18 @@ func rlpHashForSigning*(tx: Transaction, eip155: bool): Hash32
 
 proc appendTxEip8141(w: var SomeRlpWriter, tx: Transaction) =
   when isHashWriter(typeof(w)):
+    ## keccak(0x06 || rlp([compute_sig_hash(tx), witness_hash])), where the
+    ## witness hash binds the proofs that the signature hash elides.
     let
+      signatureHash = when typeof(w) is RlpBufWriter: RlpBuf.computeHashForSigning(tx, true)
+                      else: rlpHashForSigning(tx, true)
       witnessHash = withKeccak256:
         for frame in tx.frames:
           if frame.mode == EIP8141_PROOF_MODE:
             let proofStart = min(frame.data.len, EIP8141_PROOF_CLAIM_LENGTH)
             h.update(keccak256(frame.data.toOpenArray(proofStart, frame.data.len-1)).data)
-      signatureHash = when typeof(w) is RlpBufWriter: RlpBuf.computeHashForSigning(tx, true)
-                      else: rlpHashForSigning(tx, true)
-    w.append(witnessHash)
     w.append(signatureHash)
+    w.append(witnessHash)
   else:
     w.append(tx.chainId)
     w.append(tx.nonceKeys)
@@ -434,8 +437,6 @@ proc read*(rlp: var Rlp, T: type TransactionFrame): T {.raises: [RlpError].} =
     rlp.read(result.value)
     rlp.read(result.data)
 
-const MAX_FRAMES = 64 # EIP-8141
-
 proc readTxEip8141(rlp: var Rlp, tx: var Transaction) {.raises: [RlpError].} =
   tx.txType = TxEip8141
   rlp.consumeList:
@@ -446,7 +447,7 @@ proc readTxEip8141(rlp: var Rlp, tx: var Transaction) {.raises: [RlpError].} =
     rlp.read(tx.nonceSeq)
     rlp.read(tx.sender)
     for _ in rlp.items:
-      if tx.frames.len == MAX_FRAMES:
+      if tx.frames.len == EIP8141_MAX_FRAMES:
         raise newException(MalformedRlpError, "Frame transaction exceeds MAX_FRAMES")
       tx.frames.add rlp.read(TransactionFrame)
     rlp.consumeList:
