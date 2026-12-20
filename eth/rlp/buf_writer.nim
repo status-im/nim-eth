@@ -84,7 +84,7 @@ type
       ## Length tracker that must either be `nil` or point to the same instance
       ## when collecting and consuming lengths
 
-  RlpLenBuf* = object
+  RlpLenBuf*[Mode] = object
     ## Length-only storage for `RlpBufWriter` - tracks the encoded size without
     ## storing any bytes (except `first`, see below).
     len*: int
@@ -259,7 +259,7 @@ template withListLen*[B: not RlpLenBuf](
           w.book.committed = 0
           w.book.consumed = 0
 
-          var lenW = RlpBufWriter[RlpLenBuf](book: w.book)
+          var lenW = RlpBufWriter[RlpLenBuf[B]](book: w.book)
           lenW.apply(ww, body)
           lenW.buf.len
 
@@ -270,7 +270,7 @@ template withListLen*[B: not RlpLenBuf](
       w.book.consumed = w.book.contentLens.len
   else:
     let len = block:
-      var lenW: RlpBufWriter[RlpLenBuf]
+      var lenW: RlpBufWriter[RlpLenBuf[B]]
       lenW.apply(ww, body)
       lenW.buf.len
 
@@ -302,7 +302,7 @@ template len*(_: type RlpBuf, v: auto): int =
   ## endian.
   mixin append
 
-  var lenW = RlpBufWriter[RlpLenBuf]()
+  var lenW = RlpBufWriter[RlpLenBuf[RlpBuf]]()
   lenW.append(v)
   lenW.buf.len
 
@@ -507,7 +507,7 @@ func appendAsBlob*[B: not RlpLenBuf](w: var RlpBufWriter[B], value: auto) =
       (len, first) =
         if bookLen >= 0:
           if bookLen == 1:
-            var lenW: RlpBufWriter[RlpLenBuf]
+            var lenW: RlpBufWriter[RlpLenBuf[B]]
             lenW.append(value)
             (1, lenW.buf.first)
           else:
@@ -518,7 +518,7 @@ func appendAsBlob*[B: not RlpLenBuf](w: var RlpBufWriter[B], value: auto) =
           w.book.committed = 0
           w.book.consumed = 0
 
-          var lenW = RlpBufWriter[RlpLenBuf](book: w.book)
+          var lenW = RlpBufWriter[RlpLenBuf[B]](book: w.book)
           lenW.append(value)
           (lenW.buf.len, lenW.buf.first)
     if len == 0:
@@ -535,7 +535,7 @@ func appendAsBlob*[B: not RlpLenBuf](w: var RlpBufWriter[B], value: auto) =
     if bookLen < 0:
       w.book.consumed = w.book.contentLens.len
   else:
-    var lenW: RlpBufWriter[RlpLenBuf]
+    var lenW: RlpBufWriter[RlpLenBuf[B]]
     lenW.append(value)
     if lenW.buf.len == 0:
       w.buf.writeBytes([BLOB_START_MARKER])
@@ -645,7 +645,7 @@ func maxLen*(_: type RlpBuf, T: type): int =
   maxLenImpl(T)
 
 template withBook*(
-    _: type RlpBuf, bookParam: untyped{nkIdent}, lenW: untyped{nkIdent}, body: untyped
+    _: type RlpBuf, Mode: type, bookParam: untyped{nkIdent}, lenW: untyped{nkIdent}, body: untyped
 ): untyped =
   # Low-level helper for constructing a length book and length writer (`lenW`)
   # Ensures that the length book stays in scope
@@ -656,14 +656,14 @@ template withBook*(
   template book(): ptr RlpLengthBook =
     addr bookInst
 
-  var lenW = RlpBufWriter[RlpLenBuf](book: book)
+  var lenW = RlpBufWriter[RlpLenBuf[Mode]](book: book)
 
   body
 
 func encodeImplStatic(N: static int, v: auto): ArrayBuf[N, byte] {.noinit.} =
   mixin append
   when N > 0:
-    RlpBuf.withBook(book, lenW):
+    RlpBuf.withBook(RlpBuf, book, lenW):
       lenW.append(v)
       RlpBuf.withPreallocated(book, result.buf, w):
         w.append(v)
@@ -674,7 +674,7 @@ func encodeImplStatic(N: static int, v: auto): ArrayBuf[N, byte] {.noinit.} =
 
 func encodeImplDynamic(v: auto): seq[byte] =
   mixin append
-  RlpBuf.withBook(book, lenW):
+  RlpBuf.withBook(RlpBuf, book, lenW):
     lenW.append(v)
     result.setLenUninit(lenW.buf.len)
 
@@ -702,7 +702,7 @@ template withHashBuf*(_: type RlpBuf, ww: untyped{nkIdent}, body: untyped): Hash
   ## using different `ww` instances / types
   mixin append
 
-  RlpBuf.withBook(book, lenW):
+  RlpBuf.withBook(RlpHashBuf, book, lenW):
     # Pre-compute lengths that will be needed for hashing
     lenW.apply(ww, body)
 

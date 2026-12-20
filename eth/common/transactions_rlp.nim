@@ -18,7 +18,7 @@ from stew/endians2 import toBytesBE
 export addresses_rlp, base_rlp, hashes_rlp, transactions, rlp
 
 type
-  RlpCounter = object
+  RlpCounter[Mode] = object
     count: int
   SomeRlpWriter = RlpWriter | RlpCounter | RlpBufWriter
 
@@ -27,7 +27,7 @@ template append(w: var RlpCounter, field: auto) =
 
 template withStartList(w: RlpWriter, ww: untyped{nkIdent}, body: untyped) =
   let count = block:
-    var ww: RlpCounter
+    var ww: RlpCounter[typeof(w)]
     body
     ww.count
   w.startList(count)
@@ -139,8 +139,16 @@ const
 
 template isHashWriter(_: type): bool = false
 template isHashWriter(_: type RlpBufWriter[RlpHashBuf]): bool = true
+template isHashWriter(_: type RlpBufWriter[RlpLenBuf[RlpHashBuf]]): bool = true
 template isHashWriter(_: type RlpHashWriter): bool = true
+template isHashWriter(_: type RlpCounter[RlpHashWriter]): bool = true
+template isHashWriter[N](_: type StaticRlpLengthTracker[N, RlpHashWriter]): bool = true
+template isHashWriter[N](_: type RlpCounter[StaticRlpLengthTracker[N, RlpHashWriter]]): bool = true
+template isHashWriter(_: type DynamicRlpLengthTracker[RlpHashWriter]): bool = true
+template isHashWriter(_: type RlpCounter[DynamicRlpLengthTracker[RlpHashWriter]]): bool = true
+
 func computeHashForSigning*(_: type RlpBuf, tx: Transaction, eip155: bool): Hash32
+func rlpHashForSigning*(tx: Transaction, eip155: bool): Hash32
 
 proc appendTxEip8141(w: var SomeRlpWriter, tx: Transaction) =
   when isHashWriter(typeof(w)):
@@ -150,7 +158,8 @@ proc appendTxEip8141(w: var SomeRlpWriter, tx: Transaction) =
           if frame.mode == EIP8141_PROOF_MODE:
             let proofStart = min(frame.data.len, EIP8141_PROOF_CLAIM_LENGTH)
             h.update(keccak256(frame.data.toOpenArray(proofStart, frame.data.len-1)).data)
-      signatureHash = RlpBuf.computeHashForSigning(tx, true)
+      signatureHash = when typeof(w) is RlpBufWriter: RlpBuf.computeHashForSigning(tx, true)
+                      else: rlpHashForSigning(tx, true)
     w.append(witnessHash)
     w.append(signatureHash)
   else:
@@ -229,7 +238,7 @@ proc appendFrameFields(w: var SomeRlpWriter, frame: TransactionFrame) =
       ww.append(frame.data.toOpenArray(0, claimLength-1))
       ww.append(uint64(frame.data.len - claimLength))
 
-    when typeof(w) is RlpWriter:
+    when typeof(w) isnot RlpBufWriter:
       w.startList(2)
       w.writeClaim()
     else:
@@ -243,7 +252,7 @@ proc appendFrame(w: var RlpWriter, frame: TransactionFrame) =
   w.appendFrameFields(frame)
 
 proc rlpEncodeEip8141(w: var RlpWriter, tx: Transaction) =
-  w.startList(8)
+  w.startList(7)
   w.append(tx.chainId)
   w.append(tx.nonceKeys)
   w.append(tx.nonceSeq)
@@ -279,7 +288,7 @@ proc encodeUnsignedTransaction*(w: var RlpWriter, tx: Transaction, eip155: bool)
 proc encodeForSigning*(tx: Transaction, eip155: bool): seq[byte] =
   ## Encode transaction data in preparation for signing or signature checking.
   ## For signature checking, set `eip155 = tx.isEip155`
-  var tracker: DynamicRlpLengthTracker
+  var tracker: DynamicRlpLengthTracker[RlpTwoPassWriter]
   tracker.initLengthTracker()
   tracker.encodeUnsignedTransaction(tx, eip155)
   var writer = initTwoPassWriter(tracker)
@@ -287,7 +296,7 @@ proc encodeForSigning*(tx: Transaction, eip155: bool): seq[byte] =
   move(writer.finish)
 
 func rlpHashForSigning*(tx: Transaction, eip155: bool): Hash32 =
-  var tracker: DynamicRlpLengthTracker
+  var tracker: DynamicRlpLengthTracker[RlpHashWriter]
   tracker.initLengthTracker()
   tracker.encodeUnsignedTransaction(tx, eip155)
   var writer = initHashWriter(tracker)
@@ -371,7 +380,7 @@ func encodeUnsignedAuth*(w: var RlpWriter, auth: Authorization) =
   w.rlpEncodeEip7702(auth)
 
 func encodeForSigning*(auth: Authorization): seq[byte] =
-  var tracker: DynamicRlpLengthTracker
+  var tracker: DynamicRlpLengthTracker[RlpTwoPassWriter]
   tracker.initLengthTracker()
   tracker.encodeUnsignedAuth(auth)
   var writer = initTwoPassWriter(tracker)
@@ -379,7 +388,7 @@ func encodeForSigning*(auth: Authorization): seq[byte] =
   move(writer.finish)
 
 func rlpHashForSigning*(auth: Authorization): Hash32 =
-  var tracker: DynamicRlpLengthTracker
+  var tracker: DynamicRlpLengthTracker[RlpHashWriter]
   tracker.initLengthTracker()
   tracker.encodeUnsignedAuth(auth)
   var writer = initHashWriter(tracker)
@@ -621,7 +630,7 @@ proc appendForSigning(w: var RlpBufWriter, tx: Transaction, eip155: bool) =
       ww.append(tx.versionedHashes)
 
 func encodeForSigning*(_: type RlpBuf, tx: Transaction, eip155: bool): seq[byte] =
-  RlpBuf.withBook(book, lenW):
+  RlpBuf.withBook(RlpBuf, book, lenW):
     lenW.appendForSigning(tx, eip155)
     result.setLen(lenW.buf.len)
 

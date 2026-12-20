@@ -264,8 +264,8 @@ suite "rlp custom types (RlpBufWriter vectors)":
         "0x04f881010102030494095e7baea6a6c7c4c2dfeb977efac326af552d870583abcdeff838f7940000000000000000000000000000000000000001e1a00000000000000000000000000000000000000000000000000000000000000000dbda01940000000000000000000000000000000000000001020304051c84499602d285024cb016ea"
       tx7702Hash = "0x1e2273016b744a8e09621320ca7ce4c8cc70c26f81963fa79a5cb03ce537e9a9"
       tx8141Enc =
-        "0x06f87f01c2010207940000000000000000000000000000000000000001e1e0010294095e7baea6a6c7c4c2dfeb977efac326af552d87c36481c80583abcdefdddc0194095e7baea6a6c7c4c2dfeb977efac326af552d87820405820607c20a2ae1a0010657f37554c781402a22917dee2f75def7ab966d7b770905398eba3c444014"
-      tx8141Hash = "0xfec20d6a2f888a37a02e5e4bf1b56732b2e11208b7da17cb2da48af9e3ea93a8"
+        "0x06f86101c2010207940000000000000000000000000000000000000001e1e0010294095e7baea6a6c7c4c2dfeb977efac326af552d87c36481c80583abcdefc20a2ae1a0010657f37554c781402a22917dee2f75def7ab966d7b770905398eba3c444014"
+      tx8141Hash = "0xcfaa6027f2678eba389d4d0d898c569c6e2ebaf84d910c33eb13923c09f8e432"
 
     checkVector "legacy", txLegacy(1), txLegacyEnc, txLegacyHash
     checkVector "eip2930", tx2930(1), tx2930Enc, tx2930Hash
@@ -440,9 +440,9 @@ suite "rlp custom types (RlpBufWriter vectors)":
       sign7702True =
         "0xc920900be649941508d2ffafa14bc4d66f40de2d902a1667a7d347354c496ebd"
       sign8141False =
-        "0xfec20d6a2f888a37a02e5e4bf1b56732b2e11208b7da17cb2da48af9e3ea93a8"
+        "0x55cdf9953108c80869a087f77c692ab445dcf48b668f7415da06dbf5b6caa948"
       sign8141True =
-        "0xfec20d6a2f888a37a02e5e4bf1b56732b2e11208b7da17cb2da48af9e3ea93a8"
+        "0x55cdf9953108c80869a087f77c692ab445dcf48b668f7415da06dbf5b6caa948"
 
     checkSigning "legacy eip155=false", txLegacy(1), false, signLegacyFalse
     checkSigning "legacy eip155=true", txLegacy(1), true, signLegacyTrue
@@ -484,7 +484,7 @@ suite "rlp trie nodes (RlpBufWriter vectors)":
   # The old-API encoding of a trie leaf: a 2-item list of the key path and
   # the blob-wrapped value.
   proc oldLeafHash(keypath: openArray[byte], value: auto): Hash32 =
-    var tracker: DynamicRlpLengthTracker
+    var tracker: DynamicRlpLengthTracker[RlpHashWriter]
     tracker.initLengthTracker()
     tracker.startList(2)
     tracker.append(keypath)

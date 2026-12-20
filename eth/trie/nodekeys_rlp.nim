@@ -124,7 +124,7 @@ template withNodeKey*(_: type RlpBuf, ww: untyped{nkIdent}, body: untyped): Node
   ## using different `ww` instances / types
   mixin append
 
-  RlpBuf.withBook(book, lenW):
+  RlpBuf.withBook(NodeKeyBuf, book, lenW):
     # Pre-compute lengths that will be needed for hashing
     lenW.apply(ww, body)
 

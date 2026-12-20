@@ -167,7 +167,7 @@ proc initRlpList*(listSize: int, capacity = defaultWriterCapacity): RlpDefaultWr
   result = initRlpWriter(capacity)
   startList(result, listSize)
 
-template withTracker*(v, body) =
+template withTracker*(Mode: type, v, body) =
   mixin append
 
   type T = typeof v
@@ -175,9 +175,9 @@ template withTracker*(v, body) =
 
   var tracker {.inject.} =
     when nestedListsDepth > 0:
-      StaticRlpLengthTracker[nestedListsDepth]()
+      StaticRlpLengthTracker[nestedListsDepth, Mode]()
     elif nestedListsDepth == 0:
-      DynamicRlpLengthTracker()
+      DynamicRlpLengthTracker[Mode]()
   tracker.initLengthTracker()
   tracker.append(v)
   body
@@ -185,18 +185,18 @@ template withTracker*(v, body) =
 proc encode*[T](v: T): seq[byte] =
   mixin append
 
-  withTracker(v):
+  withTracker(RlpTwoPassWriter, v):
     var writer = initTwoPassWriter(tracker)
     writer.append(v)
-    move(writer.finish)
+    result = move(writer.finish)
 
 proc computeRlpHash*[T](v: T): Hash32 =
   mixin append
 
-  withTracker(v):
+  withTracker(RlpHashWriter, v):
     var writer = initHashWriter(tracker)
     writer.append(v)
-    writer.finish()
+    result = writer.finish()
 
 func encodeInt*(i: SomeUnsignedInt): RlpIntBuf =
   var buf: RlpIntBuf
@@ -233,13 +233,13 @@ macro encodeList*(args: varargs[untyped]): seq[byte] =
 proc getEncodedLength*[T](v: T): int =
   mixin append
 
-  withTracker(v):
+  withTracker(RlpTwoPassWriter, v):
     return tracker.finish()
 
 proc getEncodedLengthAndHash*[T](v: T): (int, Hash32) =
   mixin append
 
-  withTracker(v):
+  withTracker(RlpHashWriter, v):
     var writer = initHashWriter(tracker)
     writer.append(v)
     return (tracker.finish(), writer.finish())

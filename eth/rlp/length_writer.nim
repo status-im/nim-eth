@@ -23,14 +23,14 @@ type
     inline: array[InlineListLengths, int]
     spilled: seq[int]
 
-  StaticRlpLengthTracker*[N: static int] = object
+  StaticRlpLengthTracker*[N: static int, Mode] = object
     pendingLists: StaticStackedCounters[N, PendingListItem]
     wrappedEncodings: DynamicStackedCounters[PendingWrapItem]
     lengths*: ListLengths
     wrapLengths*: seq[int]
     totalLength*: int
 
-  DynamicRlpLengthTracker* = object
+  DynamicRlpLengthTracker*[Mode] = object
     pendingLists: DynamicStackedCounters[PendingListItem]
     wrappedEncodings: DynamicStackedCounters[PendingWrapItem]
     lengths*: ListLengths
@@ -86,7 +86,7 @@ proc processWrapCounter(
     # nested/wrapped encoding of a single byte lesser than 128(BLOB_START_MARKER)
     # is not required the byte itself is its own encoding
     prefixLen = 0
-    # NOTE: encoding len is 1 but is set to 0 to differentiate between 
+    # NOTE: encoding len is 1 but is set to 0 to differentiate between
     # single byte <128 versus single byte >=128 on the second pass
     encodingLen = 0
 
