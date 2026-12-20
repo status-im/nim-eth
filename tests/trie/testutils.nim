@@ -2,7 +2,7 @@
 
 import
   std/[random, sets],
-  nimcrypto/[utils, sysrand]
+  nimcrypto/[sysrand]
 
 type
   RandGen*[T] = object

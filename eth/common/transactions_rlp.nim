@@ -133,14 +133,34 @@ proc append*(w: var RlpWriter, x: TransactionFrame) =
   w.withStartList(ww):
     ww.appendFields(x)
 
+const
+  EIP8141_PROOF_MODE* = 3
+  EIP8141_PROOF_CLAIM_LENGTH* = 64
+
+template isHashWriter(_: type): bool = false
+template isHashWriter(_: type RlpBufWriter[RlpHashBuf]): bool = true
+template isHashWriter(_: type RlpHashWriter): bool = true
+func computeHashForSigning*(_: type RlpBuf, tx: Transaction, eip155: bool): Hash32
+
 proc appendTxEip8141(w: var SomeRlpWriter, tx: Transaction) =
-  w.append(tx.chainId)
-  w.append(tx.nonceKeys)
-  w.append(tx.nonceSeq)
-  w.append(tx.sender)
-  w.append(tx.frames)
-  w.append((tx.maxFeePerGas, tx.maxPriorityFeePerGas))
-  w.append(tx.versionedHashes)
+  when isHashWriter(typeof(w)):
+    let
+      witnessHash = withKeccak256:
+        for frame in tx.frames:
+          if frame.mode == EIP8141_PROOF_MODE:
+            let proofStart = min(frame.data.len, EIP8141_PROOF_CLAIM_LENGTH)
+            h.update(keccak256(frame.data.toOpenArray(proofStart, frame.data.len-1)).data)
+      signatureHash = RlpBuf.computeHashForSigning(tx, true)
+    w.append(witnessHash)
+    w.append(signatureHash)
+  else:
+    w.append(tx.chainId)
+    w.append(tx.nonceKeys)
+    w.append(tx.nonceSeq)
+    w.append(tx.sender)
+    w.append(tx.frames)
+    w.append((tx.maxFeePerGas, tx.maxPriorityFeePerGas))
+    w.append(tx.versionedHashes)
 
 proc appendFields*(w: var SomeRlpWriter, tx: Transaction) =
   case tx.txType
@@ -194,13 +214,43 @@ proc rlpEncodeEip7702(w: var RlpWriter, tx: Transaction) =
   w.withStartList(ww):
     ww.appendTxEip7702(tx, false)
 
+proc appendFrameFields(w: var SomeRlpWriter, frame: TransactionFrame) =
+  w.append(frame.mode)
+  w.append(frame.flags)
+  w.append(frame.target)
+  w.append((frame.gasLimit, frame.stateGasLimit))
+  w.append(frame.value)
+  if frame.mode == EIP8141_PROOF_MODE:
+    # [data[0:64], len(data[64:])], sliced as in the EIP: the transaction
+    # is hashed before it is validated, so its proof frames may be shorter
+    # than a claim.
+    let claimLength = min(frame.data.len, EIP8141_PROOF_CLAIM_LENGTH)
+    template writeClaim(ww) =
+      ww.append(frame.data.toOpenArray(0, claimLength-1))
+      ww.append(uint64(frame.data.len - claimLength))
+
+    when typeof(w) is RlpWriter:
+      w.startList(2)
+      w.writeClaim()
+    else:
+      w.withListLen(ww):
+        ww.writeClaim()
+  else:
+    w.append(frame.data)
+
+proc appendFrame(w: var RlpWriter, frame: TransactionFrame) =
+  w.startList(6)
+  w.appendFrameFields(frame)
+
 proc rlpEncodeEip8141(w: var RlpWriter, tx: Transaction) =
   w.startList(8)
   w.append(tx.chainId)
   w.append(tx.nonceKeys)
   w.append(tx.nonceSeq)
   w.append(tx.sender)
-  w.append(tx.frames)
+  w.startList(tx.frames.len)
+  for frame in tx.frames:
+    w.appendFrame(frame)
   w.append((tx.maxFeePerGas, tx.maxPriorityFeePerGas))
   w.append(tx.versionedHashes)
 
@@ -534,6 +584,10 @@ proc appendItem*(w: var RlpBufWriter, tx: Transaction) =
   else:
     w.appendAsBlob(tx)
 
+proc appendFrame(w: var RlpBufWriter, frame: TransactionFrame) =
+  w.withListLen(ww):
+    ww.appendFrameFields(frame)
+
 proc appendForSigning(w: var RlpBufWriter, tx: Transaction, eip155: bool) =
   ## Two-pass version of `encodeUnsignedTransaction` - encode transaction
   ## data in preparation for signing or signature checking.
@@ -560,7 +614,9 @@ proc appendForSigning(w: var RlpBufWriter, tx: Transaction, eip155: bool) =
       ww.append(tx.nonceKeys)
       ww.append(tx.nonceSeq)
       ww.append(tx.sender)
-      ww.append(tx.frames)
+      ww.withListLen(zz):
+        for frame in tx.frames:
+          zz.appendFrame(frame)
       ww.append((tx.maxFeePerGas, tx.maxPriorityFeePerGas))
       ww.append(tx.versionedHashes)
 
