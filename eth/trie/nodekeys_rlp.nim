@@ -111,7 +111,7 @@ proc read*(r: var Rlp, T: type NodeKey): T {.raises: [RlpError].} =
   r.skipElem()
   ret
 
-func append*(w: var RlpBufWriter, key: NodeKey) =
+func append*(w: var (RlpWriter | RlpBufWriter), key: NodeKey) =
   # Node key is already encoded
   w.appendRawBytes key.rlpData
 

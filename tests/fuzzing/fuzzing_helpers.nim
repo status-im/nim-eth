@@ -4,11 +4,14 @@ import
   std/streams,
   ../../eth/rlp
 
-proc toFile*(data: seq[byte], fn: string) {.raises: [IOError, OSError].} =
+proc toFile*(data: openArray[byte], fn: string) {.raises: [IOError, OSError].} =
   var s = newFileStream(fn, fmWrite)
-  for x in data:
-    s.write(x)
+  if data.len > 0:
+    s.write(addr data[0], data.len)
   s.close()
+
+proc toFile*(data: ArrayBuf, fn: string) {.raises: [IOError, OSError].} =
+  toFile(data.data(), fn)
 
 template checkRoundTrip*(payload: openArray[byte], T: type) =
   ## Decoding must be canonical: whenever `payload` decodes to a `T` without
@@ -25,4 +28,5 @@ template checkRoundTrip*(payload: openArray[byte], T: type) =
     except RlpError:
       discard
     if isDecoded:
-      doAssert rlp.encode(decoded) == @payload, "non-canonical " & $T & " decoding"
+      doAssert RlpBuf.encode(decoded, seq[byte]) == @payload,
+        "non-canonical " & $T & " decoding"

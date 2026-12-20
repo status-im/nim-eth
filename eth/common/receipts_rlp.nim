@@ -45,7 +45,7 @@ proc appendFields*(w: var (RlpWriter | RlpBufWriter), rec: Receipt) =
 
 proc append*(w: var RlpWriter, rec: Receipt) =
   doAssert(rec.receiptType != ReceiptType5, "append: Unsupported receipt type 5")
-  if rec.receiptType in {Eip2930Receipt, Eip1559Receipt, Eip4844Receipt, Eip7702Receipt, Eip8141Receipt}:
+  if rec.receiptType in TypedReceipts:
     w.appendDetached(rec.receiptType.uint8)
 
   w.startList(if rec.receiptType == Eip8141Receipt: 3 else: 4)
@@ -113,7 +113,7 @@ proc readReceiptTyped(rlp: var Rlp, receipt: var Receipt) {.raises: [RlpError].}
   var txVal: ReceiptType
   if checkedEnumAssign(txVal, recType):
     case txVal
-    of Eip2930Receipt, Eip1559Receipt, Eip4844Receipt, Eip7702Receipt, Eip8141Receipt:
+    of TypedReceipts:
       receipt.receiptType = txVal
     of ReceiptType5:
       raise newException(UnsupportedRlpError, "Unsupported ReceiptType: " & $recType)
@@ -172,7 +172,7 @@ proc read*(rlp: var Rlp, T: type StoredReceipt): StoredReceipt {.raises: [RlpErr
         rec.hash = rlp.read(Hash32)
       else:
         raise newException(RlpTypeMismatch, "Expected status or 32-byte hash blob")
-  
+
       rlp.read(rec.cumulativeGasUsed)
       rlp.read(rec.logs)
 
@@ -212,7 +212,7 @@ proc read*(
 proc append*(w: var RlpWriter, receipts: seq[Receipt] | openArray[Receipt]) =
   w.startList(receipts.len)
   for rec in receipts:
-    if rec.receiptType == LegacyReceipt:
+    if rec.receiptType notin TypedReceipts:
       w.append(rec)
     else:
       when w is RlpDefaultWriter | RlpArrayBufWriter:
@@ -227,7 +227,7 @@ proc appendItem*(w: var RlpBufWriter, rec: Receipt) =
   ## as-is, a typed receipt is wrapped in an extra blob layer (this is why
   ## a list of receipts needs its own `appendItem` rather than relying on
   ## the default one).
-  if rec.receiptType == LegacyReceipt:
+  if rec.receiptType notin TypedReceipts:
     w.append(rec)
   else:
     w.appendAsBlob(rec)
@@ -238,10 +238,14 @@ proc append*(w: var RlpBufWriter, rec: Receipt) =
   ## this type needs its own `append` overload rather than relying on the
   ## generic object `append`).
   doAssert(rec.receiptType != ReceiptType5, "append: Unsupported receipt type 5")
-  if rec.receiptType in {Eip2930Receipt, Eip1559Receipt, Eip4844Receipt, Eip7702Receipt, Eip8141Receipt}:
+  if rec.receiptType in TypedReceipts:
     w.appendRawBytes([rec.receiptType.uint8])
 
   w.withListLen(ww):
     ww.appendFields(rec)
 
-template isRlpObject*(T: type[Log|StoredReceipt|FrameReceipt]): bool = true
+template isRlpObject*(T: type[Log | StoredReceipt | FrameReceipt]): bool =
+  true
+
+template maxLen*(_: type RlpBuf, _: type Receipt): int =
+  -1

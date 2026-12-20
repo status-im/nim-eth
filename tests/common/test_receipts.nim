@@ -98,10 +98,11 @@ proc parts(rec: StoredReceipt): ReceiptParts {.raises: [RlpError].} =
   parts(rlp.encode(rec), false)
 
 proc toBytes(p: ReceiptParts, extra: seq[byte] = @[]): seq[byte] =
-  var w = initRlpList(p.fields.len)
-  for f in p.fields:
-    w.appendRawBytes(f)
-  p.prefix & w.finish() & extra
+  let list = RlpBuf.withEncoder(w):
+    w.withListLen(ww):
+      for f in p.fields:
+        ww.appendRawBytes(f)
+  p.prefix & list & extra
 
 suite "Receipt decoding":
   test "Decode all receipt types":
@@ -147,10 +148,8 @@ suite "Receipt decoding":
       let bytes = rec.parts.toBytes(extra = @[byte 0x01])
       expect MalformedRlpError:
         discard rlp.decode(bytes, Receipt)
-      var w = initRlpList(1)
-      w.append(bytes)
       expect MalformedRlpError:
-        discard rlp.decode(w.finish(), seq[Receipt])
+        discard rlp.decode(RlpBuf.encode([bytes]), seq[Receipt])
 
   test "Status other than 0 or 1":
     for rec in receiptCases:
@@ -170,12 +169,7 @@ suite "Receipt decoding":
     for rec in receiptCases:
       checkpoint $rec.receiptType
       var p = rec.parts
-      var w = initRlpList(1)
-      w.startList(4)
-      w.append(testLog.address)
-      w.append(testLog.topics)
-      w.append(testLog.data)
-      w.append(1'u64)
-      p.fields[3] = w.finish()
+      p.fields[3] =
+        RlpBuf.encode([(testLog.address, testLog.topics, testLog.data, 1'u64)])
       expect MalformedRlpError:
         discard rlp.decode(p.toBytes(), Receipt)

@@ -17,16 +17,11 @@ export
   accounts_rlp, addresses_rlp, base_rlp, block_access_lists_rlp, blocks_rlp, eth_types,
   hashes_rlp, headers_rlp, receipts_rlp, times_rlp, transactions_rlp, rlp
 
+{.push warning[Deprecated]:off.}
 export computeRlpHash
+{.pop.}
 
-proc append*(rlpWriter: var RlpWriter, value: BlockHashOrNumber) =
-  case value.isHash
-  of true:
-    rlpWriter.append(value.hash)
-  else:
-    rlpWriter.append(value.number)
-
-proc append*(w: var RlpBufWriter, value: BlockHashOrNumber) =
+proc append*(w: var (RlpWriter | RlpBufWriter), value: BlockHashOrNumber) =
   case value.isHash
   of true:
     w.append(value.hash)
@@ -43,6 +38,3 @@ proc read*(rlp: var Rlp, T: type BlockHashOrNumber): T {.raises: [RlpError].} =
     BlockHashOrNumber(isHash: true, hash: rlp.read(Hash32))
   else:
     BlockHashOrNumber(isHash: false, number: rlp.read(BlockNumber))
-
-template computeBlockHash*(h: Header): Hash32 =
-  rlp.computeRlpHash(h)

@@ -15,11 +15,11 @@
 
 {.push raises: [].}
 
-import ./rlp/reader, ./rlp/writer
-export reader, writer
+import ./rlp/[buf_writer, reader, writer]
+export buf_writer, reader, writer
 
-func append*(writer: var RlpWriter, rlp: Rlp) =
+func append*(w: var (RlpWriter | RlpBufWriter), rlp: Rlp) =
   try:
-    appendRawBytes(writer, rlp.rawData)
+    w.appendRawBytes(rlp.rawData)
   except RlpError as exc:
     raiseAssert "Invalid RLP item: " & exc.msg

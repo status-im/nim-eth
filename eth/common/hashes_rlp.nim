@@ -14,10 +14,7 @@ export base_rlp, hashes, rlp
 proc read*(rlp: var Rlp, T: type Hash32): Hash32 {.raises: [RlpError].} =
   Hash32(rlp.read(type(result.data)))
 
-proc append*(rlpWriter: var RlpWriter, a: Hash32) =
-  rlpWriter.append(a.data)
-
-proc append*(w: var RlpBufWriter, a: Hash32) =
+proc append*(w: var (RlpWriter | RlpBufWriter), a: Hash32) =
   w.append(a.data)
 
 template maxLen*(_: type RlpBuf, _: type Hash32): int =

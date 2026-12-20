@@ -13,10 +13,10 @@ import
 export addresses_rlp, base_rlp, block_access_lists, hashes_rlp, rlp, results
 
 template computeBlockAccessListHash*(bal: BlockAccessList): Hash32 =
-  rlp.computeRlpHash(bal)
+  RlpBuf.computeHash(bal)
 
 template encode*(bal: BlockAccessList): seq[byte] =
-  rlp.encode(bal)
+  RlpBuf.encode(bal)
 
 func decode*(T: type BlockAccessList, bytes: openArray[byte]): Result[T, string] =
   try:
@@ -24,4 +24,5 @@ func decode*(T: type BlockAccessList, bytes: openArray[byte]): Result[T, string]
   except RlpError as e:
     err(e.msg)
 
-template isRlpObject*(T: type BlockAccessList): bool = true
+template isRlpObject*(T: type[AccountChanges | BlockAccessList]): bool =
+  true

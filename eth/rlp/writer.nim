@@ -12,8 +12,8 @@ import
   pkg/results,
   stew/[arraybuf, byteutils, shims/macros],
   ./[
-    hash_writer, length_writer, two_pass_writer, default_writer, arraybuf_writer,
-    buf_writer, utils, object_serialization,
+    hash_writer, length_writer, two_pass_writer, default_writer, arraybuf_writer, utils,
+    object_serialization,
   ],
   stint,
   ../common/[base, hashes],
@@ -23,7 +23,7 @@ from stew/objects import declval
 
 export
   arraybuf, default_writer, length_writer, two_pass_writer, hash_writer,
-  arraybuf_writer, buf_writer
+  arraybuf_writer
 
 type
   RlpWriter* =
@@ -34,7 +34,9 @@ type
 
 const defaultWriterCapacity = 256
 
-proc initRlpWriter*(capacity = defaultWriterCapacity): RlpDefaultWriter =
+proc initRlpWriter*(
+    capacity = defaultWriterCapacity
+): RlpDefaultWriter {.deprecated: "use RlpBuf.withEncoder instead".} =
   # Avoid allocations during initial write of small items - since the writer is
   # expected to be short-lived, it doesn't hurt to allocate this buffer
   RlpDefaultWriter.init(capacity)
@@ -163,8 +165,12 @@ template append*[T](w: var RlpWriter, data: T) =
 template append*(w: var RlpWriter, data: SomeSignedInt) =
   {.error: "Signed integer encoding is not defined for rlp".}
 
-proc initRlpList*(listSize: int, capacity = defaultWriterCapacity): RlpDefaultWriter =
+proc initRlpList*(
+    listSize: int, capacity = defaultWriterCapacity
+): RlpDefaultWriter {.deprecated: "use RlpBuf.withEncoder instead".} =
+  {.push warning[Deprecated]:off.}
   result = initRlpWriter(capacity)
+  {.pop.}
   startList(result, listSize)
 
 template withTracker*(Mode: type, v, body) =
@@ -182,7 +188,7 @@ template withTracker*(Mode: type, v, body) =
   tracker.append(v)
   body
 
-proc encode*[T](v: T): seq[byte] =
+proc encode*[T](v: T): seq[byte] {.deprecated: "use RlpBuf.encode instead".} =
   mixin append
 
   withTracker(RlpTwoPassWriter, v):
@@ -190,7 +196,7 @@ proc encode*[T](v: T): seq[byte] =
     writer.append(v)
     result = move(writer.finish)
 
-proc computeRlpHash*[T](v: T): Hash32 =
+proc computeRlpHash*[T](v: T): Hash32 {.deprecated: "use RlpBuf.computeHash instead".} =
   mixin append
 
   withTracker(RlpHashWriter, v):
@@ -198,7 +204,9 @@ proc computeRlpHash*[T](v: T): Hash32 =
     writer.append(v)
     result = writer.finish()
 
-func encodeInt*(i: SomeUnsignedInt): RlpIntBuf =
+func encodeInt*(
+    i: SomeUnsignedInt
+): RlpIntBuf {.deprecated: "use RlpBuf.encode instead".} =
   var buf: RlpIntBuf
 
   if i == typeof(i)(0):
@@ -214,7 +222,9 @@ func encodeInt*(i: SomeUnsignedInt): RlpIntBuf =
 
   buf
 
-macro encodeList*(args: varargs[untyped]): seq[byte] =
+macro encodeList*(
+    args: varargs[untyped]
+): seq[byte] {.deprecated: "use RlpBuf.encodeList instead".} =
   var
     listLen = args.len
     writer = genSym(nskVar, "rlpWriter")
@@ -230,13 +240,15 @@ macro encodeList*(args: varargs[untyped]): seq[byte] =
     `body`
     move(finish(`writer`))
 
-proc getEncodedLength*[T](v: T): int =
+proc getEncodedLength*[T](v: T): int {.deprecated: "use RlpBuf.len instead".} =
   mixin append
 
   withTracker(RlpTwoPassWriter, v):
     return tracker.finish()
 
-proc getEncodedLengthAndHash*[T](v: T): (int, Hash32) =
+proc getEncodedLengthAndHash*[T](
+    v: T
+): (int, Hash32) {.deprecated: "use RlpBuf.len and RlpBuf.computeHash instead".} =
   mixin append
 
   withTracker(RlpHashWriter, v):

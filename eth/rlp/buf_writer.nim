@@ -549,6 +549,12 @@ func appendAsBlob*[B: not RlpLenBuf](w: var RlpBufWriter[B], value: auto) =
       w.writeBlobLen(lenW.buf.len)
       w.append(value)
 
+func append*(
+  w: var RlpBufWriter, value: StInt
+) {.error: "RLP serialization of signed integers is not allowed".}
+  # The Ethereum Yellow Paper defines the RLP serialization only
+  # for unsigned integers
+
 # We define a single `append` template with a pretty low specificity
 # score in order to facilitate easier overloading with user types:
 template append*(w: var RlpBufWriter, data: auto) =
@@ -660,19 +666,22 @@ template withBook*(
 
   body
 
-func encodeImplStatic(N: static int, v: auto): ArrayBuf[N, byte] {.noinit.} =
+func encode*[N: static int](
+    _: type RlpBuf, v: auto, Res: type ArrayBuf[N, byte]
+): Res {.noinit.} =
   mixin append
   when N > 0:
     RlpBuf.withBook(RlpBuf, book, lenW):
       lenW.append(v)
       RlpBuf.withPreallocated(book, result.buf, w):
         w.append(v)
-    doAssert w.buf.pos <= N, "Buffer overrun - missing `maxLen` overload?"
+    doAssert w.buf.pos <= N,
+      "Buffer overrun - missing `maxLen` overload? " & $w.buf.pos & ">" & $N
     result.n = cast[typeof(result.n)](w.buf.pos)
   else:
     result.n = 0
 
-func encodeImplDynamic(v: auto): seq[byte] =
+func encode*(_: type RlpBuf, v: auto, Res: type seq[byte]): Res =
   mixin append
   RlpBuf.withBook(RlpBuf, book, lenW):
     lenW.append(v)
@@ -687,14 +696,48 @@ template encode*[V](_: type RlpBuf, v: V): auto =
   ##
   ## The return type therefore varies with `maxLen(V)` - generic code over
   ## the result must handle both (`ArrayBuf.data()` yields the bytes).
-  mixin append, maxLen
-  bind encodeImplStatic, encodeImplDynamic
+  mixin maxLen
 
   const ml = RlpBuf.maxLen(V)
   when ml >= 0:
-    encodeImplStatic(ml, v)
+    RlpBuf.encode(v, ArrayBuf[ml, byte])
   else:
-    encodeImplDynamic(v)
+    RlpBuf.encode(v, seq[byte])
+
+template withEncoder*(_: type RlpBuf, ww: untyped{nkIdent}, body: untyped): seq[byte] =
+  ## RLP-encode a blob whose contents are to be appended to the writer `ww` in `body`.
+  var res: seq[byte]
+  block:
+    RlpBuf.withBook(RlpBuf, book, lenW):
+      block:
+        template ww(): untyped =
+          lenW
+
+        body
+        res.setLenUninit(ww.buf.len)
+
+      RlpBuf.withPreallocated(book, res, bufW):
+        block:
+          template ww(): untyped =
+            bufW
+
+          body
+
+  res
+
+macro encodeList*(_: type RlpBuf, args: varargs[untyped]): seq[byte] =
+  var
+    ww = ident("ww")
+    body = newStmtList()
+    append = bindSym("append", brForceOpen)
+
+  for arg in args:
+    body.add quote do:
+      `append`(`ww`, `arg`)
+
+  quote:
+    RlpBuf.withEncoder(w):
+      w.withListLen(`ww`, `body`)
 
 template withHashBuf*(_: type RlpBuf, ww: untyped{nkIdent}, body: untyped): Hash32 =
   ## Compute the keccak256 hash of the RLP encoding of `v` by first computing

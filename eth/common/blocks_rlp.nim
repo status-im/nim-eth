@@ -14,3 +14,10 @@ export addresses_rlp, base_rlp, blocks, hashes_rlp, headers_rlp, transactions_rl
 
 template isRlpObject*(T: type[Withdrawal | BlockBody | Block]): bool =
   true
+
+template computeBlockHash*(b: Block): Hash32 =
+  RlpBuf.computeHash(b.header)
+
+template computeOmmersHash*(ommers: openArray[Header]): Hash32 =
+  RlpBuf.computeHash(ommers)
+
