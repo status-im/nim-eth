@@ -7,7 +7,7 @@ import
 proc toFile*(data: openArray[byte], fn: string) {.raises: [IOError, OSError].} =
   var s = newFileStream(fn, fmWrite)
   if data.len > 0:
-    s.write(addr data[0], data.len)
+    s.writeData(addr data[0], data.len)
   s.close()
 
 proc toFile*(data: ArrayBuf, fn: string) {.raises: [IOError, OSError].} =
