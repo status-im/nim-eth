@@ -14,11 +14,7 @@ export addresses, base_rlp, hashes_rlp, rlp
 proc read*[T: Address](rlp: var Rlp, _: type T): T {.raises: [RlpError].} =
   T(rlp.read(type(result.data)))
 
-proc append*(w: var RlpWriter, val: Address) =
-  mixin append
-  w.append(val.data())
-
-proc append*(w: var RlpBufWriter, val: Address) =
+proc append*(w: var (RlpWriter | RlpBufWriter), val: Address) =
   mixin append
   w.append(val.data())
 

@@ -329,7 +329,7 @@ proc encodeHandshakePacket*(rng: var HmacDrbgContext, c: var Codec,
 
   # Add ENR if sequence number is newer
   if whoareyouData.recordSeq < c.localNode.record.seqNum:
-    authdata.add(encode(c.localNode.record))
+    authdata.add(RlpBuf.encode(c.localNode.record))
 
   let secrets = deriveKeys(c.localNode.id, toId, ephKeys.seckey, pubkey,
     whoareyouData.challengeData)

@@ -5,6 +5,8 @@
 #   * Apache v2 license (license terms in the root directory or at https://www.apache.org/licenses/LICENSE-2.0).
 # at your option. This file may not be copied, modified, or distributed except according to those terms.
 
+{.deprecated: "Going away in favor of ordered_trie / aristo in nimbus-eth1".}
+
 {.push raises: [].}
 
 import std/tables, ../rlp, ./[trie_defs, nibbles, db, nodekeys], ../rlp/defs
@@ -23,6 +25,9 @@ type
     # We consider this a Defect, because the software cannot safely
     # operate if its database has been tampered with. A swift crash
     # will be a more appropriate response.
+
+# Using the deprecated RLP writer infra
+{.push warning[Deprecated]:off.}
 
 proc expectHash(r: Rlp): seq[byte] {.raises: [RlpError].} =
   result = r.toBytes

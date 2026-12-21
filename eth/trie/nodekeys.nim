@@ -132,19 +132,6 @@ func fromRlpBytes*(T: type NodeKey, data: openArray[byte]): Opt[T] =
   else:
     Opt.none T
 
-func fromShortBytes*(T: type NodeKey, data: openArray[byte]): T =
-  ## Construct a short node key from `data` without validating it: the caller
-  ## must guarantee `data` is 0 bytes (the void key) or 3..31 bytes starting
-  ## with a list header consistent with its length - unlike `fromBytes`, no
-  ## check is performed.
-  if data.len == 0:
-    T()
-  else:
-    var r {.noinit.}: T
-    (addr r.buf[0]).copyMem(unsafeAddr data[0], data.len)
-    zeroMem(addr r.buf[data.len], sizeof(r.buf) - data.len)
-    r
-
 func `==`*(a, b: NodeKey): bool =
   a.data == b.data
 

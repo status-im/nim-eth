@@ -42,9 +42,7 @@ proc `signature=`*(tx: var Transaction, param: tuple[sig: Signature, eip155: boo
     case tx.txType
     of TxLegacy:
       if param.eip155:
-        # using distinctBase with trncate will cause type mismatch
-        # as of Nim 2.0.14
-        let chainId = UInt256(tx.chainId).truncate(uint64)
+        let chainId = tx.chainId.truncate(uint64)
         v + chainId * 2'u64 + 35'u64
       else:
         v + 27'u64
@@ -79,9 +77,11 @@ proc recoverSender*(tx: Transaction): Opt[Address] =
   let key = ?tx.recoverKey()
   ok key.to(Address)
 
+func creationAddress*(sender: Address, nonce: AccountNonce): Address =
+  RlpBuf.computeHash((sender, nonce)).to(Address)
+
 proc creationAddress*(tx: Transaction, sender: Address): Address =
-  let hash = keccak256(rlp.encodeList(sender, tx.nonce))
-  hash.to(Address)
+  creationAddress(sender, tx.nonce)
 
 proc getRecipient*(tx: Transaction, sender: Address): Address =
   tx.to.valueOr(tx.creationAddress(sender))

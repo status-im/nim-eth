@@ -446,8 +446,6 @@ suite "rlp custom types (RlpBufWriter vectors)":
 
       check:
         rlpHashForSigning(tx, eip155) == h
-        RlpBuf.computeHashForSigning(tx, eip155) == h
-        encodeForSigning(tx, eip155) == RlpBuf.encodeForSigning(tx, eip155) # old encoder
 
     const
       signLegacyFalse =

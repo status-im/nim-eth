@@ -12,3 +12,6 @@ import ./[addresses_rlp, base_rlp, hashes_rlp, headers, times_rlp], ../rlp
 export addresses_rlp, base_rlp, hashes_rlp, headers, times_rlp, rlp
 
 template isRlpObject*(_: type Header): bool = true
+
+template computeBlockHash*(h: Header): Hash32 =
+  RlpBuf.computeHash(h)

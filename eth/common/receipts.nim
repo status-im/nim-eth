@@ -68,6 +68,8 @@ const
   ReceiptType5*   = TxType5
   Eip8141Receipt* = TxEip8141
 
+  TypedReceipts* = TxTyped
+
 func hasStatus*(rec: Receipt): bool {.inline.} =
   rec.isHash == false
 

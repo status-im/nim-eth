@@ -235,7 +235,8 @@ when isMainModule: # A small benchmark
   let b2 = block:
     var db2 = initHexaryTrie(newMemoryDB())
     for v in values:
-      db2.put(rlp.encode(v), rlp.encode(v))
+      let e = RlpBuf.encode(v)
+      db2.put(e.data, e.data)
 
     db2.rootHash()
   let x2 = getMonoTime()

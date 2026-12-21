@@ -102,7 +102,7 @@ suite "OrderedTrie":
       let b2 = block:
         var db2 = initHexaryTrie(newMemoryDB())
         for v in values:
-          db2.put(rlp.encode(v), rlp.encode(v))
+          db2.put(RlpBuf.encode(v).data, RlpBuf.encode(v).data)
 
         db2.rootHash()
       check:
@@ -122,7 +122,7 @@ suite "OrderedTrie":
       b2 = block:
         var db2 = initHexaryTrie(newMemoryDB())
         for i, v in items:
-          db2.put(rlp.encodeInt(uint64 i).data, rlp.encode(v))
+          db2.put(RlpBuf.encode(uint64 i).data, RlpBuf.encode(v).data)
         db2.rootHash()
 
     check:
@@ -140,7 +140,7 @@ suite "OrderedTrie":
       b2 = block:
         var db2 = initHexaryTrie(newMemoryDB())
         for i, v in items:
-          db2.put(rlp.encodeInt(uint64 i).data, rlp.encode(v))
+          db2.put(RlpBuf.encode(uint64 i).data, RlpBuf.encode(v))
         db2.rootHash()
 
     check b1 == b2
