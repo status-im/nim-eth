@@ -14,5 +14,9 @@ export times, rlp
 proc read*(rlp: var Rlp, T: type EthTime): T {.raises: [RlpError].} =
   EthTime rlp.read(uint64)
 
-proc append*(rlpWriter: var RlpWriter, t: EthTime) {.inline.} =
-  rlpWriter.append(t.uint64)
+template append*(w: var (RlpWriter | RlpBufWriter), t: EthTime) =
+  w.append(t.uint64)
+
+template maxLen*(_: type RlpBuf, _: type EthTime): int =
+  # encoded as a uint64
+  9

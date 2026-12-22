@@ -18,7 +18,7 @@ requires "nim >= 2.2.14",
          "secp256k1 >= 0.7.0",
          "snappy",
          "sqlite3_abi >= 3.53.4.1",
-         "stew >= 0.6.4",
+         "stew >= 0.7.0",
          "stint >= 0.8.0",
          "testutils >= 0.8.5",
          "unittest2 >= 0.2.0"

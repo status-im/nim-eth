@@ -5,9 +5,9 @@
 #   * Apache v2 license (license terms in the root directory or at https://www.apache.org/licenses/LICENSE-2.0).
 # at your option. This file may not be copied, modified, or distributed except according to those terms.
 
-{.push raises: [].}
+{.push gcsafe, raises: [].}
 
-import stew/assign2, ./priv/defs, utils
+import stew/assign2, ./utils
 
 type RlpDefaultWriter* = object
   pendingLists: seq[tuple[remainingItems, startPos: int]]
@@ -20,7 +20,7 @@ func writeCount(writer: var RlpDefaultWriter, count: int, baseMarker: byte) =
   if count < THRESHOLD_LEN:
     writer.output.add(baseMarker + byte(count))
   else:
-    let lenPrefixBytes = uint64(count).bytesNeeded
+    let lenPrefixBytes = uint64(count).shortBELen
 
     writer.output.add baseMarker + (THRESHOLD_LEN - 1) + byte(lenPrefixBytes)
 
@@ -45,7 +45,7 @@ proc maybeClosePendingLists(self: var RlpDefaultWriter) =
           if listLen < int(THRESHOLD_LEN):
             1
           else:
-            int(uint64(listLen).bytesNeeded) + 1
+            int(uint64(listLen).shortBELen) + 1
 
       #Shift the written data to make room for the prefix length
       self.output.setLen(self.output.len + totalPrefixBytes)
@@ -76,11 +76,11 @@ func writeInt*(writer: var RlpDefaultWriter, i: SomeUnsignedInt) =
   elif i < typeof(i)(BLOB_START_MARKER):
     writer.output.add byte(i)
   else:
-    let bytesNeeded = i.bytesNeeded
-    writer.writeCount(bytesNeeded, BLOB_START_MARKER)
+    let shortBELen = i.shortBELen
+    writer.writeCount(shortBELen, BLOB_START_MARKER)
 
-    writer.output.setLen(writer.output.len + bytesNeeded)
-    writer.output.writeBigEndian(i, writer.output.len - 1, bytesNeeded)
+    writer.output.setLen(writer.output.len + shortBELen)
+    writer.output.writeBigEndian(i, writer.output.len - 1, shortBELen)
   writer.maybeClosePendingLists()
 
 func appendRawBytes*(self: var RlpDefaultWriter, bytes: openArray[byte]) =

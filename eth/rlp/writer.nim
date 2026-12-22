@@ -5,36 +5,38 @@
 #   * Apache v2 license (license terms in the root directory or at https://www.apache.org/licenses/LICENSE-2.0).
 # at your option. This file may not be copied, modified, or distributed except according to those terms.
 
-{.push raises: [].}
+{.push gcsafe, raises: [].}
 
 import
   std/typetraits,
   pkg/results,
-  stew/[arraybuf, shims/macros],
-  ./priv/defs,
-  hash_writer,
-  length_writer,
-  two_pass_writer,
-  default_writer,
-  arraybuf_writer,
-  utils,
+  stew/[arraybuf, byteutils, shims/macros],
+  ./[
+    hash_writer, length_writer, two_pass_writer, default_writer, arraybuf_writer, utils,
+    object_serialization,
+  ],
   stint,
-  ../common/hashes
+  ../common/[base, hashes],
+  ../keccak/keccak
 
 from stew/objects import declval
 
-export arraybuf, default_writer, length_writer, two_pass_writer, hash_writer, arraybuf_writer
+export
+  arraybuf, default_writer, length_writer, two_pass_writer, hash_writer,
+  arraybuf_writer
 
 type
-  RlpWriter* = RlpDefaultWriter | RlpTwoPassWriter | RlpLengthTracker | RlpHashWriter | RlpArrayBufWriter
+  RlpWriter* =
+    RlpDefaultWriter | RlpTwoPassWriter | RlpLengthTracker | RlpHashWriter |
+    RlpArrayBufWriter
 
   RlpIntBuf* = ArrayBuf[9, byte] ## Small buffer for holding a single RLP-encoded integer
 
-const wrapObjsInList* = true
-
 const defaultWriterCapacity = 256
 
-proc initRlpWriter*(capacity = defaultWriterCapacity): RlpDefaultWriter =
+proc initRlpWriter*(
+    capacity = defaultWriterCapacity
+): RlpDefaultWriter {.deprecated: "use RlpBuf.withEncoder instead".} =
   # Avoid allocations during initial write of small items - since the writer is
   # expected to be short-lived, it doesn't hurt to allocate this buffer
   RlpDefaultWriter.init(capacity)
@@ -82,7 +84,7 @@ proc appendImpl[T](self: var RlpWriter, list: openArray[T]) =
 template innerType[T](_: type Opt[T]): typedesc =
   T
 
-func countNestedListsDepth(T: type): int {.compileTime.} =
+func countNestedListsDepth(T: type): int =
   mixin enumerateRlpFieldTypes
 
   template op(RT, fN, FieldType) {.used.} =
@@ -102,36 +104,6 @@ func countNestedListsDepth(T: type): int {.compileTime.} =
 func countNestedListsDepth[E](T: type openArray[E]): int =
   countNestedListsDepth(seq[E])
 
-func countOptionalFields(T: type): int {.compileTime.} =
-  mixin enumerateRlpFieldTypes
-
-  # closure signature matches the one in object_serialization.nim
-  template op(RT, fN, FieldType) {.used.} =
-    when FieldType is Opt:
-      inc result
-    else: # this will count only optional fields at the end
-      result = 0
-
-  enumerateRlpFieldTypes(T, op)
-
-proc validateOptionalFields(obj: object | tuple) =
-  ## Trailing optional fields are encoded by omission, so a present optional
-  ## field requires all trailing optional fields before it to be present.
-  mixin enumerateRlpFields
-
-  var missing: cstring = nil
-
-  template op(RT, fN, f) {.used.} =
-    when f is Opt:
-      if f.isSome:
-        doAssert missing == nil, $missing & " expected"
-      elif missing == nil:
-        missing = cstring(fN)
-    else:
-      doAssert missing == nil, $missing & " expected"
-
-  enumerateRlpFields(obj, op)
-
 proc countFieldsRuntime(obj: object | tuple): int =
   mixin enumerateRlpFields
 
@@ -148,9 +120,7 @@ proc countFieldsRuntime(obj: object | tuple): int =
   enumerateRlpFields(obj, op)
   result += numOptionals
 
-proc appendRecordType*(
-    self: var RlpWriter, obj: object | tuple, wrapInList = wrapObjsInList
-) =
+proc appendRecordType*(self: var RlpWriter, obj: object | tuple, wrapInList = true) =
   mixin enumerateRlpFields, append
 
   type ObjType = type obj
@@ -195,11 +165,15 @@ template append*[T](w: var RlpWriter, data: T) =
 template append*(w: var RlpWriter, data: SomeSignedInt) =
   {.error: "Signed integer encoding is not defined for rlp".}
 
-proc initRlpList*(listSize: int, capacity = defaultWriterCapacity): RlpDefaultWriter =
+proc initRlpList*(
+    listSize: int, capacity = defaultWriterCapacity
+): RlpDefaultWriter {.deprecated: "use RlpBuf.withEncoder instead".} =
+  {.push warning[Deprecated]:off.}
   result = initRlpWriter(capacity)
+  {.pop.}
   startList(result, listSize)
 
-template withTracker*(v, body) =
+template withTracker*(Mode: type, v, body) =
   mixin append
 
   type T = typeof v
@@ -207,30 +181,32 @@ template withTracker*(v, body) =
 
   var tracker {.inject.} =
     when nestedListsDepth > 0:
-      StaticRlpLengthTracker[nestedListsDepth]()
+      StaticRlpLengthTracker[nestedListsDepth, Mode]()
     elif nestedListsDepth == 0:
-      DynamicRlpLengthTracker()
+      DynamicRlpLengthTracker[Mode]()
   tracker.initLengthTracker()
   tracker.append(v)
   body
 
-proc encode*[T](v: T): seq[byte] =
+proc encode*[T](v: T): seq[byte] {.deprecated: "use RlpBuf.encode instead".} =
   mixin append
 
-  withTracker(v):
+  withTracker(RlpTwoPassWriter, v):
     var writer = initTwoPassWriter(tracker)
     writer.append(v)
-    move(writer.finish)
+    result = move(writer.finish)
 
-proc computeRlpHash*[T](v: T): Hash32 =
+proc computeRlpHash*[T](v: T): Hash32 {.deprecated: "use RlpBuf.computeHash instead".} =
   mixin append
 
-  withTracker(v):
+  withTracker(RlpHashWriter, v):
     var writer = initHashWriter(tracker)
     writer.append(v)
-    writer.finish()
+    result = writer.finish()
 
-func encodeInt*(i: SomeUnsignedInt): RlpIntBuf =
+func encodeInt*(
+    i: SomeUnsignedInt
+): RlpIntBuf {.deprecated: "use RlpBuf.encode instead".} =
   var buf: RlpIntBuf
 
   if i == typeof(i)(0):
@@ -238,15 +214,17 @@ func encodeInt*(i: SomeUnsignedInt): RlpIntBuf =
   elif i < typeof(i)(BLOB_START_MARKER):
     buf.add byte(i)
   else:
-    let bytesNeeded = uint64(i).bytesNeeded
+    let shortBELen = uint64(i).shortBELen
 
-    buf.add(BLOB_START_MARKER + byte(bytesNeeded))
-    buf.setLen(buf.len + bytesNeeded)
-    buf.writeBigEndian(i, buf.len - 1, bytesNeeded)
+    buf.add(BLOB_START_MARKER + byte(shortBELen))
+    buf.setLen(buf.len + shortBELen)
+    buf.writeBigEndian(i, buf.len - 1, shortBELen)
 
   buf
 
-macro encodeList*(args: varargs[untyped]): seq[byte] =
+macro encodeList*(
+    args: varargs[untyped]
+): seq[byte] {.deprecated: "use RlpBuf.encodeList instead".} =
   var
     listLen = args.len
     writer = genSym(nskVar, "rlpWriter")
@@ -262,16 +240,18 @@ macro encodeList*(args: varargs[untyped]): seq[byte] =
     `body`
     move(finish(`writer`))
 
-proc getEncodedLength*[T](v: T): int =
+proc getEncodedLength*[T](v: T): int {.deprecated: "use RlpBuf.len instead".} =
   mixin append
 
-  withTracker(v):
+  withTracker(RlpTwoPassWriter, v):
     return tracker.finish()
 
-proc getEncodedLengthAndHash*[T](v: T): (int, Hash32) =
+proc getEncodedLengthAndHash*[T](
+    v: T
+): (int, Hash32) {.deprecated: "use RlpBuf.len and RlpBuf.computeHash instead".} =
   mixin append
 
-  withTracker(v):
+  withTracker(RlpHashWriter, v):
     var writer = initHashWriter(tracker)
     writer.append(v)
     return (tracker.finish(), writer.finish())

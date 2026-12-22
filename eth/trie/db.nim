@@ -9,7 +9,8 @@
 
 import
   std/[tables, hashes, sets],
-  ./[trie_defs, db_tracing]
+  ./[trie_defs, db_tracing],
+  ../rlp/defs
 
 type
   MemDBRec = object
@@ -68,7 +69,7 @@ func del*(db: MemoryLayer, key: openArray[byte]) =
   traceDel key
 
   # The database should ensure that the empty key is always active:
-  if key != emptyRlpHash.data:
+  if key != EMPTY_ROOT_HASH.data:
     # TODO: This is quite inefficient and it won't be necessary once
     # https://github.com/nim-lang/RFCs/issues/33 is developed.
     let key = @key
@@ -121,7 +122,7 @@ func init(db: var MemoryLayer) =
 proc newMemoryDB*: TrieDatabaseRef =
   new result
   discard result.beginTransaction
-  put(result, emptyRlpHash.data, emptyRlp)
+  put(result, EMPTY_ROOT_HASH.data, EMPTY_RLP_BLOB)
 
 template isMemoryDB(db: TrieDatabaseRef): bool =
   # Make sure this is really a MemoryDB

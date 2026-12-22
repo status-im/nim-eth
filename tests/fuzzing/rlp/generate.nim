@@ -67,21 +67,21 @@ proc generate() {.raises: [CatchableError].} =
       storageReads: @[3.u256],
       balanceChanges: @[(1.BlockAccessIndex, 4.u256)],
       nonceChanges: @[(1.BlockAccessIndex, 5'u64)],
-      codeChanges: @[(1.BlockAccessIndex, @[byte 0x60, 0x00], Opt.some(default(Hash32)))])]
+      codeChanges: @[(1.BlockAccessIndex, @[byte 0x60, 0x00])])]
 
   for i, tx in txs:
-    rlp.encode(tx).toFile(inputsDir / "tx" & $i)
-  rlp.encode(txs).toFile(inputsDir / "txs")
-  rlp.encode(accesses).toFile(inputsDir / "access_list")
-  rlp.encode(authList).toFile(inputsDir / "authorization_list")
-  rlp.encode(receipts).toFile(inputsDir / "receipts")
-  rlp.encode(storedReceipts).toFile(inputsDir / "stored_receipts")
-  rlp.encode(header).toFile(inputsDir / "header")
-  rlp.encode(Block(
+    RlpBuf.encode(tx).toFile(inputsDir / "tx" & $i)
+  RlpBuf.encode(txs).toFile(inputsDir / "txs")
+  RlpBuf.encode(accesses).toFile(inputsDir / "access_list")
+  RlpBuf.encode(authList).toFile(inputsDir / "authorization_list")
+  RlpBuf.encode(receipts).toFile(inputsDir / "receipts")
+  RlpBuf.encode(storedReceipts).toFile(inputsDir / "stored_receipts")
+  RlpBuf.encode(header).toFile(inputsDir / "header")
+  RlpBuf.encode(Block(
     header: header, transactions: txs, withdrawals: Opt.some(withdrawals)
   )).toFile(inputsDir / "block")
-  rlp.encode(bal).toFile(inputsDir / "block_access_list")
-  rlp.encode(("abc", 7'u32)).toFile(inputsDir / "tuple")
+  RlpBuf.encode(bal).toFile(inputsDir / "block_access_list")
+  RlpBuf.encode(("abc", 7'u32)).toFile(inputsDir / "tuple")
 
 discard existsOrCreateDir(inputsDir)
 generate()

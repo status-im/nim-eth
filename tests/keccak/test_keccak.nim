@@ -141,7 +141,7 @@ suite "Keccak256":
   test "digest of the empty input":
     check hashXkcp([]).toHex ==
       "c5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470"
-    check emptyKeccak256 == keccak256(default(array[0, byte]))
+    check EMPTY_KECCAK256_HASH == keccak256(default(array[0, byte]))
 
   test "every length 0..600 agrees across implementations":
     var data = newSeq[byte](600)

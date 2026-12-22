@@ -15,7 +15,7 @@ import
   results,
   chronos/transports/ipnet,
   ../../rlp,
-  "."/messages
+  ./messages
 
 from stew/objects import checkedEnumAssign
 
@@ -32,8 +32,8 @@ func read*(rlp: var Rlp, T: type RequestId): T
 
   reqId
 
-func append*(writer: var RlpWriter, value: RequestId) =
-  writer.append(value.id)
+func append*(w: var (RlpWriter | RlpBufWriter), value: RequestId) =
+  w.append(value.id)
 
 func read*(rlp: var Rlp, T: type IpAddress): T
     {.raises: [RlpError].} =
@@ -58,27 +58,21 @@ func read*(rlp: var Rlp, T: type IpAddress): T
     raise newException(RlpTypeMismatch,
       "Amount of bytes for IP address is different from 4 or 16")
 
-func append*(writer: var RlpWriter, ip: IpAddress) =
+func append*(w: var (RlpWriter | RlpBufWriter), ip: IpAddress) =
   case ip.family:
   of IpAddressFamily.IPv4:
-    writer.append(ip.address_v4)
+    w.append(ip.address_v4)
   of IpAddressFamily.IPv6:
-    writer.append(ip.address_v6)
+    w.append(ip.address_v6)
 
 func encodeMessage*[T: SomeMessage](p: T, reqId: RequestId): seq[byte] =
   ## Encodes a message with provided `reqId`.
-  var bytes = newSeqOfCap[byte](64)
-  bytes.add(messageKind(T).ord)
-
-  const sz = recordFields(T).len
-  var writer = initRlpList(sz + 1)
-  writer.append(reqId)
-  for k, v in fieldPairs(p):
-    writer.append(v)
-
-  bytes.add(writer.finish())
-
-  bytes
+  RlpBuf.withEncoder(w):
+    w.appendRawBytes([messageKind(T).ord.byte])
+    w.withListLen(ww):
+      ww.append(reqId)
+      for _, v in fieldPairs(p):
+        ww.append(v)
 
 func decodeMessage*(body: openArray[byte]): Result[Message, cstring] =
   ## Decodes to the specific `Message` type.

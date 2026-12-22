@@ -15,37 +15,36 @@ import
 
 let rng = newRng()
 
+func enc[T](v: T): seq[byte] = RlpBuf.encode(v, seq[byte])
+
 func testRlpEncodingLoop(r: enr.Record): bool {.raises: [RlpError].} =
-  let encoded = rlp.encode(r)
+  let encoded = enc(r)
   let decoded = rlp.decode(encoded, enr.Record)
   decoded == r
-
-func enc[T](v: T): seq[byte] = rlp.encode(v)
 
 proc signedRecord(
     seqNum: uint64, pk: PrivateKey,
     pairs: openArray[(string, seq[byte])]): seq[byte] =
   ## Build a raw, signed ENR from an explicit ordered list of
   ## (key, encoded-value) pairs
-  template appendPairs(w: var RlpWriter) =
+  template appendPairs(w: var RlpBufWriter) =
     w.append(seqNum)
     for (k, v) in pairs:
       w.append(k)
       w.appendRawBytes(v)
 
-  let content = block:
-    var w = initRlpList(pairs.len * 2 + 1)
-    w.appendPairs()
-    w.finish()
+  let content = RlpBuf.withEncoder(w):
+    w.withListLen(ww):
+      ww.appendPairs()
 
-  var w = initRlpList(pairs.len * 2 + 2)
-  w.append(signNR(pk, content).toRaw())
-  w.appendPairs()
-  w.finish()
+  result = RlpBuf.withEncoder(w):
+    w.withListLen(ww):
+      ww.append(signNR(pk, content).toRaw())
+      ww.appendPairs()
 
 suite "ENR test vector tests":
   # Tests using the test vector from:
-  # https://github.com/ethereum/devp2p/blob/master/enr.md#test-vectors
+  # https://github.com/ethereum/network-specs/blob/master/discovery/enr.md#test-vectors
   const
     uri = "enr:-IS4QHCYrYZbAKWCBRlAy5zzaDZXJBGkcnh4MHcBFZntXNFrdvJjX04jRzjzCBOonrkTfj499SZuOh8R33Ls8RRcy5wBgmlkgnY0gmlwhH8AAAGJc2VjcDI1NmsxoQPKY0yuDUmstAHYpMa2_oxVtw0RW_QAdpzBQA8yWM0xOIN1ZHCCdl8"
     pk = "b71c71a67e1177ad4e901695e1b4b9ee17ae16c6668d313eac2f96dbcda3f291"
@@ -86,6 +85,15 @@ suite "ENR test vector tests":
       r.value.seqNum == seqNum
       r.value.toURI() == uri
 
+type
+  RlpTestList = object
+    number: uint16
+    data: seq[byte]
+    text: string
+
+template isRlpObject*(_: type RlpTestList): bool =
+  true
+
 suite "ENR encoding tests":
   test "RLP serialisation":
     let
@@ -118,12 +126,6 @@ suite "ENR encoding tests":
     check Record.fromBytes([byte 0x7f]).isErr()
 
   test "ENR with RLP list value":
-    type
-      RlpTestList = object
-        number: uint16
-        data: seq[byte]
-        text: string
-
     let
       rlpList = RlpTestList(number: 72, data: @[byte 0x0, 0x1, 0x2], text: "Hi there")
       pk = PrivateKey.fromHex(

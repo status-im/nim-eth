@@ -7,13 +7,16 @@
 
 {.push raises: [].}
 
-import ./addresses, ../rlp
+import ./[addresses, base_rlp, hashes_rlp], ../rlp
 
-export addresses, rlp
+export addresses, base_rlp, hashes_rlp, rlp
 
 proc read*[T: Address](rlp: var Rlp, _: type T): T {.raises: [RlpError].} =
   T(rlp.read(type(result.data)))
 
-proc append*(w: var RlpWriter, val: Address) =
+proc append*(w: var (RlpWriter | RlpBufWriter), val: Address) =
   mixin append
   w.append(val.data())
+
+template maxLen*(_: type RlpBuf, _: type Address): int =
+  21 # 1 length prefix + 20 data bytes

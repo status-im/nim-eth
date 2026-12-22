@@ -8,7 +8,7 @@
 {.push raises: [].}
 
 import
-  ./base, ../rlp,
+  std/typetraits, ./base, ../rlp,
   ../rlp/results as rlp_results
 
 export base, rlp, rlp_results
@@ -62,17 +62,28 @@ proc read*(rlp: var Rlp, T: type StInt): T {.raises: [RlpError].} =
   {.fatal: "RLP serialization of signed integers is not allowed".}
   discard
 
-proc append*(w: var RlpWriter, value: StInt) =
+proc append*(
+  w: var RlpWriter, value: StInt
+) {.error: "RLP serialization of signed integers is not allowed".}
   # The Ethereum Yellow Paper defines the RLP serialization only
-  # for unsigned integers:
-  {.fatal: "RLP serialization of signed integers is not allowed".}
-  discard
+  # for unsigned integers
 
 proc append*(w: var RlpWriter, val: FixedBytes) =
   mixin append
   w.append(val.data())
 
+func append*(w: var RlpBufWriter, val: FixedBytes) =
+  mixin append
+  w.append(val.data())
+
+func maxLen*(_: type RlpBuf, f: type FixedBytes): int =
+  mixin maxLen
+  RlpBuf.maxLen(distinctBase(f))
+
 proc read*[N: static int](
     rlp: var Rlp, T: type FixedBytes[N]
 ): T {.raises: [RlpError].} =
   T(rlp.read(type(result.data)))
+
+template isRlpObject*(_: type ForkId): bool =
+  true

@@ -45,7 +45,7 @@ suite "RLP encoding":
       cumulativeGasUsed: 51000
     )
 
-    let hash = computeRlpHash(a)
+    let hash = RlpBuf.computeHash(a)
     let b = Receipt(
       receiptType: LegacyReceipt,
       isHash: true,

@@ -7,61 +7,70 @@
 
 {.push raises: [].}
 
-import ./[addresses_rlp, base_rlp, hashes_rlp, receipts], ../rlp
+import ./[addresses_rlp, base_rlp, hashes_rlp, receipts, transactions_rlp], ../rlp
 
 from stew/objects import checkedEnumAssign
 
-export addresses_rlp, base_rlp, hashes_rlp, receipts, rlp
+export addresses_rlp, base_rlp, hashes_rlp, receipts, rlp, transactions_rlp
+
+proc appendFields*(w: var (RlpWriter | RlpBufWriter), rec: FrameReceipt) =
+  ## The list content of a frame receipt's encoding - the gas values are
+  ## nested in a list of their own.
+  mixin append
+  w.append(rec.status)
+  w.append((rec.gasUsed, rec.stateGasUsed))
+  w.append(rec.logs)
 
 proc append*(w: var RlpWriter, rec: FrameReceipt) =
   w.startList(3)
-  w.append(rec.status)
-  block:
-    w.startList(2)
-    w.append(rec.gasUsed)
-    w.append(rec.stateGasUsed)
-  w.append(rec.logs)
+  w.appendFields(rec)
 
 # RLP encoding for Receipt (eth/68)
+proc appendFields*(w: var (RlpWriter | RlpBufWriter), rec: Receipt) =
+  ## The list content of a receipt's encoding - the type-dependent
+  ## fields, without the list marker or the detached type byte.
+  mixin append
+  if rec.receiptType == Eip8141Receipt:
+    w.append(rec.cumulativeGasUsed)
+    w.append(rec.payer)
+    w.append(rec.frameReceipts)
+  else:
+    if rec.isHash:
+      w.append(rec.hash)
+    else:
+      w.append(rec.status.uint8)
+    w.append(rec.cumulativeGasUsed)
+    w.append(rec.logsBloom)
+    w.append(rec.logs)
+
 proc append*(w: var RlpWriter, rec: Receipt) =
   doAssert(rec.receiptType != ReceiptType5, "append: Unsupported receipt type 5")
-  if rec.receiptType in {Eip2930Receipt, Eip1559Receipt, Eip4844Receipt, Eip7702Receipt, Eip8141Receipt}:
+  if rec.receiptType in TypedReceipts:
     w.appendDetached(rec.receiptType.uint8)
 
-  if rec.receiptType == Eip8141Receipt:
-    w.startList(3)
-    w.append(rec.cumulativeGasUsed)
-    w.append(rec.payer)
-    w.append(rec.frameReceipts)
-    return
-
-  w.startList(4)
-  if rec.isHash:
-    w.append(rec.hash)
-  else:
-    w.append(rec.status.uint8)
-  w.append(rec.cumulativeGasUsed)
-  w.append(rec.logsBloom)
-  w.append(rec.logs)
+  w.startList(if rec.receiptType == Eip8141Receipt: 3 else: 4)
+  w.appendFields(rec)
 
 # RLP encoding for StoredReceipt (eth/69)
-proc append*(w: var RlpWriter, rec: StoredReceipt) =
+proc appendFields*(w: var (RlpWriter | RlpBufWriter), rec: StoredReceipt) =
+  mixin append
+  w.append(rec.receiptType.byte)
+
   if rec.receiptType == Eip8141Receipt:
-    w.startList(4)
-    w.append(rec.receiptType.uint)
     w.append(rec.cumulativeGasUsed)
     w.append(rec.payer)
     w.append(rec.frameReceipts)
-    return
-
-  w.startList(4)
-  w.append(rec.receiptType.uint)
-  if rec.isHash:
-    w.append(rec.hash)
   else:
-    w.append(rec.status.uint8)
-  w.append(rec.cumulativeGasUsed)
-  w.append(rec.logs)
+    if rec.isHash:
+      w.append(rec.hash)
+    else:
+      w.append(rec.status.uint8)
+    w.append(rec.cumulativeGasUsed)
+    w.append(rec.logs)
+
+proc append*(w: var RlpWriter, rec: StoredReceipt) =
+  w.startList(4)
+  w.appendFields(rec)
 
 proc read*(rlp: var Rlp, T: type FrameReceipt): FrameReceipt {.raises: [RlpError].} =
   rlp.consumeList:
@@ -104,7 +113,7 @@ proc readReceiptTyped(rlp: var Rlp, receipt: var Receipt) {.raises: [RlpError].}
   var txVal: ReceiptType
   if checkedEnumAssign(txVal, recType):
     case txVal
-    of Eip2930Receipt, Eip1559Receipt, Eip4844Receipt, Eip7702Receipt, Eip8141Receipt:
+    of TypedReceipts:
       receipt.receiptType = txVal
     of ReceiptType5:
       raise newException(UnsupportedRlpError, "Unsupported ReceiptType: " & $recType)
@@ -163,7 +172,7 @@ proc read*(rlp: var Rlp, T: type StoredReceipt): StoredReceipt {.raises: [RlpErr
         rec.hash = rlp.read(Hash32)
       else:
         raise newException(RlpTypeMismatch, "Expected status or 32-byte hash blob")
-  
+
       rlp.read(rec.cumulativeGasUsed)
       rlp.read(rec.logs)
 
@@ -199,24 +208,11 @@ proc read*(
 
   receipts
 
-# Decode list of eth/69 StoredReceipts
-proc read*(
-    rlp: var Rlp, T: (type seq[StoredReceipt]) | (type openArray[StoredReceipt])
-): seq[StoredReceipt] {.raises: [RlpError].} =
-  if not rlp.isList:
-    raise newException(RlpTypeMismatch, "Expected a list of receipts")
-
-  var receipts: seq[StoredReceipt]
-  for item in rlp:
-    receipts.add item.read(StoredReceipt)
-
-  receipts
-
 # Encode list of eth/68 Receipts
 proc append*(w: var RlpWriter, receipts: seq[Receipt] | openArray[Receipt]) =
   w.startList(receipts.len)
   for rec in receipts:
-    if rec.receiptType == LegacyReceipt:
+    if rec.receiptType notin TypedReceipts:
       w.append(rec)
     else:
       when w is RlpDefaultWriter | RlpArrayBufWriter:
@@ -226,8 +222,30 @@ proc append*(w: var RlpWriter, receipts: seq[Receipt] | openArray[Receipt]) =
         w.wrapEncoding(1)
         w.append(rec)
 
-# Encode list of eth/69 StoredReceipts
-proc append*(w: var RlpWriter, receipts: seq[StoredReceipt] | openArray[StoredReceipt]) =
-  w.startList(receipts.len)
-  for rec in receipts:
+proc appendItem*(w: var RlpBufWriter, rec: Receipt) =
+  ## The list-item encoding of a receipt - a legacy receipt is appended
+  ## as-is, a typed receipt is wrapped in an extra blob layer (this is why
+  ## a list of receipts needs its own `appendItem` rather than relying on
+  ## the default one).
+  if rec.receiptType notin TypedReceipts:
     w.append(rec)
+  else:
+    w.appendAsBlob(rec)
+
+proc append*(w: var RlpBufWriter, rec: Receipt) =
+  ## Encoded as a list of the type-dependent fields - typed receipts carry
+  ## the receipt type as a detached byte in front of the list (which is why
+  ## this type needs its own `append` overload rather than relying on the
+  ## generic object `append`).
+  doAssert(rec.receiptType != ReceiptType5, "append: Unsupported receipt type 5")
+  if rec.receiptType in TypedReceipts:
+    w.appendRawBytes([rec.receiptType.uint8])
+
+  w.withListLen(ww):
+    ww.appendFields(rec)
+
+template isRlpObject*(T: type[Log | StoredReceipt | FrameReceipt]): bool =
+  true
+
+template maxLen*(_: type RlpBuf, _: type Receipt): int =
+  -1

@@ -94,12 +94,12 @@ template toField[T](v: T): Field =
       Field(kind: kBytes, bytes: @v)
     else:
       # A non-byte sequence is an RLP list
-      Field(kind: kList, listRaw: rlp.encode(v))
+      Field(kind: kList, listRaw: RlpBuf.encode(v, seq[byte]))
   elif T is seq:
     # A non-byte sequence is an RLP list
-    Field(kind: kList, listRaw: rlp.encode(v))
+    Field(kind: kList, listRaw: RlpBuf.encode(v, seq[byte]))
   elif T is object|tuple:
-    Field(kind: kList, listRaw: rlp.encode(v))
+    Field(kind: kList, listRaw: RlpBuf.encode(v, seq[byte]))
   else:
     {.error: "Unsupported field type".}
 
@@ -165,11 +165,9 @@ func insert(pairs: var seq[FieldPair], b: openArray[FieldPair]) =
     pairs.insert(item)
 
 func makeEnrRaw(
-    seqNum: uint64, pk: PrivateKey,
-    pairs: openArray[FieldPair]): EnrResult[seq[byte]] =
-  func append(
-      w: var RlpWriter, seqNum: uint64,
-      pairs: openArray[FieldPair]): seq[byte] =
+    seqNum: uint64, pk: PrivateKey, pairs: openArray[FieldPair]
+): EnrResult[seq[byte]] =
+  func append(w: var RlpBufWriter, seqNum: uint64, pairs: openArray[FieldPair]) =
     w.append(seqNum)
     for (k, v) in pairs:
       w.append(k)
@@ -178,20 +176,17 @@ func makeEnrRaw(
       of kNum: w.append(v.num)
       of kBytes: w.append(v.bytes)
       of kList: w.appendRawBytes(v.listRaw) # No encoding needs to happen
-    w.finish()
 
-  let content =
-    block:
-      var w = initRlpList(pairs.len * 2 + 1)
-      w.append(seqNum, pairs)
+  let content = RlpBuf.withEncoder(w):
+    w.withListLen(ww):
+      ww.append(seqNum, pairs)
 
   let signature = signNR(pk, content)
 
-  let raw =
-    block:
-      var w = initRlpList(pairs.len * 2 + 2)
-      w.append(signature.toRaw())
-      w.append(seqNum, pairs)
+  let raw = RlpBuf.withEncoder(w):
+    w.withListLen(ww):
+      ww.append(signature.toRaw())
+      ww.append(seqNum, pairs)
 
   if raw.len > maxEnrSize:
     err("Record exceeds maximum size")
@@ -432,18 +427,20 @@ func buildRlpContent(bytes: openArray[byte]): EnrResult[seq[byte]] =
   ## verify the signature.
   var rlp = rlpFromBytes(bytes)
   let listLen = rlpResult rlp.listLen
-  doAssert rlp.enterList()
+  var items: seq[seq[byte]]
 
   # skip signature
-  rlpResult rlp.skipElem()
-
-  let content = block:
-    var writer = initRlpList(listLen - 1)
+  rlpResult:
+    rlp.tryEnterList()
+    rlp.skipElem()
     for i in 1 ..< listLen:
-      rlpResult:
-        writer.appendRawBytes(rlp.rawData)
-        rlp.skipElem()
-    writer.finish()
+      items.add @(rlp.rawData)
+      rlp.skipElem()
+
+  let content = RlpBuf.withEncoder(w):
+    w.withListLen(ww):
+      for i in items:
+        ww.appendRawBytes(i)
 
   ok(content)
 
@@ -617,7 +614,7 @@ func read*(
 
   res.value
 
-func append*(rlpWriter: var RlpWriter, value: Record) =
+func append*(rlpWriter: var (RlpWriter | RlpBufWriter), value: Record) =
   rlpWriter.appendRawBytes(value.raw)
 
 chronicles.formatIt(seq[FieldPair]): $it

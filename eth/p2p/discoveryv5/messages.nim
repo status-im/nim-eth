@@ -6,7 +6,7 @@
 # at your option. This file may not be copied, modified, or distributed except according to those terms.
 #
 ## Discovery v5 Protocol Messages as specified at
-## https://github.com/ethereum/devp2p/blob/master/discv5/discv5-wire.md#protocol-messages
+## https://github.com/ethereum/network-specs/blob/master/discovery/discv5/discv5-wire.md#protocol-messages
 ##
 
 {.push raises: [].}

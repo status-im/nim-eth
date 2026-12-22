@@ -175,14 +175,14 @@ func storedReceipt(r: Receipt): StoredReceipt =
 func branchNode(): seq[byte] =
   # Hexary trie branch node: 16 children, 12 of them hash references, plus an
   # empty value slot
-  var w = initRlpList(17)
-  for i in 0 ..< 16:
-    if i mod 4 == 3:
-      w.append(newSeq[byte]())
-    else:
-      w.append(hash(i))
-  w.append(newSeq[byte]())
-  w.finish()
+  RlpBuf.withEncoder(w):
+    w.withListLen(ww):
+      for i in 0 ..< 16:
+        if i mod 4 == 3:
+          ww.append(newSeq[byte]())
+        else:
+          ww.append(hash(i))
+      ww.append(newSeq[byte]())
 
 template decodeCase(label: string, value: untyped, T: type): Case =
   ## A case that decodes `encode(value)` as `T`, after checking that this

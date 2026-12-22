@@ -7,11 +7,9 @@
 
 {.push raises: [].}
 
-import "."/[addresses, base, hashes]
+import ./[addresses, base, hashes]
 
 export addresses, base, hashes
-
-const EIP155_CHAIN_ID_OFFSET* = 35'u64
 
 type
   AccessPair* = object
@@ -46,12 +44,6 @@ type
     value* : UInt256
     data*  : seq[byte]
 
-  FrameSignature* = object
-    scheme*   : uint8
-    signer*   : seq[byte] # EIP-8141: zero or 20 bytes
-    msg*      : seq[byte]
-    signature*: seq[byte]
-
   Transaction* = object
     txType*        : TxType               # EIP-2718
     chainId*       : ChainId              # EIP-2930
@@ -71,8 +63,12 @@ type
     R*, S*         : UInt256
     sender*        : Address              # EIP-8141
     frames*        : seq[TransactionFrame]# EIP-8141
-    signatures*    : seq[FrameSignature]  # EIP-8141
     nonceKeys*     : seq[UInt256]         # EIP-8250
+
+const
+  EIP155_CHAIN_ID_OFFSET* = 35'u64
+  TxTyped* = {TxEip2930, TxEip1559, TxEip4844, TxEip7702, TxEip8141}
+    ## Transaction types whose encoding includes a type byte
 
 func destination*(tx: Transaction): Address =
   # use getRecipient if you also want to get

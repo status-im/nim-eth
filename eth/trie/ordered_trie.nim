@@ -1,16 +1,12 @@
 {.push raises: [].}
 
-import
-  ../common/hashes,
-  ../rlp,
-  ../rlp/[hash_writer, length_writer, two_pass_writer],
-  stew/arraybuf
+import stew/arraybuf, ../common/hashes, ./nodekeys_rlp
 
-export hashes
+export hashes, nodekeys_rlp
+
+const maxKeyLen = RlpBuf.maxLen(uint32) # 2**32 items supported
 
 type
-  ShortHash = ArrayBuf[32, byte]
-
   OrderedTrieRootBuilder* = object
     ## A special case of hexary trie root building for the case where keys are
     ## sorted integers and number of entries is known ahead of time.
@@ -33,139 +29,69 @@ type
     ##      built "so far", similar to the StackTrie implementation - this works
     ##      for items 0x80 and up where the rlp-encoded order matches insertion
     ##      order.
-    leaves: seq[ShortHash]
+    leaves: seq[NodeKey]
 
     items: int
       ## Number of items added so far (and therefore also the key of the next item)
 
-  TrieRlpWriter = object
-    tracker: DynamicRlpLengthTracker
-    twoPassWriter: RlpTwoPassWriter
-    hashWriter: RlpHashWriter
-
-func init(T: type TrieRlpWriter): T =
-  result.tracker = DynamicRlpLengthTracker()
-  result.tracker.initLengthTracker()
-  result.twoPassWriter = initTwoPassWriter(result.tracker)
-  result.hashWriter = initHashWriter(result.tracker)
-
-func clear(self: var TrieRlpWriter) =
-  self.tracker.clear()
-  self.twoPassWriter.clear()
-  self.hashWriter.clear()
+  KeyBuf = ArrayBuf[maxKeyLen, byte]
+    # Buffer for storing the rlp-encoded integer key
+  KeyPfxBuf = ArrayBuf[maxKeyLen + 1, byte]
+    # Buffer for storing the hex-prefix-encded KeyBuf
 
 func init*(T: type OrderedTrieRootBuilder, expected: int): T =
-  T(leaves: newSeq[ShortHash](expected))
+  T(leaves: newSeq[NodeKey](expected))
 
-template appendLeaf(w: var RlpWriter, keypath: ArrayBuf[10, byte], value: auto) =
-  w.startList(2)
-  w.append(keypath.data)
-  w.wrapEncoding(1)
-  w.append(value)
+func encodeLeaf(keypath: KeyPfxBuf, value: auto): NodeKey =
+  ## Encode the leaf as the list `[keypath, value-as-blob]` - the length
+  ## bookkeeping of the `RlpBufWriter` avoids a second traversal of `value`
+  RlpBuf.withNodeKey(ww):
+    ww.appendLeaf(keypath.data(), value)
 
-template appendExtension(
-    w: var RlpWriter, keypath: ArrayBuf[10, byte], value: ShortHash
-) =
-  w.startList(2)
-  w.append(keypath.data)
-  w.append(value)
+func encodeExtension(keypath: KeyPfxBuf, value: NodeKey): NodeKey =
+  RlpBuf.withNodeKey(ww):
+    ww.appendExt(keypath.data(), value)
 
-func append(w: var RlpWriter, key: ShortHash) =
-  # Careful, this append function must not become public or it will be used
-  # in preference of the more generic ArrayBuf writer
-  if 1 < key.len and key.len < 32:
-    w.appendRawBytes key.data
-  else:
-    w.append key.data
+func encodeBranch(v: array[16, NodeKey]): NodeKey =
+  RlpBuf.withNodeKey(ww):
+    ww.appendBranch(v)
 
-template appendBranch(w: var RlpWriter, branchNode: array[16, ShortHash]) =
-  w.startList(17)
-  for b in branchNode:
-    w.append(b)
-  w.append(openArray[byte]([]))
-
-func encodeLeaf(
-    w: var TrieRlpWriter, keypath: ArrayBuf[10, byte], value: auto
-): ShortHash =
-  w.clear()
-  w.tracker.appendLeaf(keypath, value)
-  if w.tracker.totalLength < 32:
-    w.twoPassWriter.reInit(w.tracker)
-    w.twoPassWriter.appendLeaf(keypath, value)
-    let buf = w.twoPassWriter.finish()
-    ShortHash.initCopyFrom(buf)
-  else:
-    w.hashWriter.reInit(w.tracker)
-    w.hashWriter.appendLeaf(keypath, value)
-    let buf = w.hashWriter.finish()
-    ShortHash.initCopyFrom(buf.data)
-
-func encodeExtension(
-    w: var TrieRlpWriter, keypath: ArrayBuf[10, byte], value: ShortHash
-): ShortHash =
-  w.clear()
-  w.tracker.appendExtension(keypath, value)
-  if w.tracker.totalLength < 32:
-    w.twoPassWriter.reInit(w.tracker)
-    w.twoPassWriter.appendExtension(keypath, value)
-    let buf = w.twoPassWriter.finish()
-    ShortHash.initCopyFrom(buf)
-  else:
-    w.hashWriter.reInit(w.tracker)
-    w.hashWriter.appendExtension(keypath, value)
-    let buf = w.hashWriter.finish()
-    ShortHash.initCopyFrom(buf.data)
-
-func encodeBranch(w: var TrieRlpWriter, v: array[16, ShortHash]): ShortHash =
-  w.clear()
-  w.tracker.appendBranch(v)
-  if w.tracker.totalLength < 32:
-    w.twoPassWriter.reInit(w.tracker)
-    w.twoPassWriter.appendBranch(v)
-    let buf = w.twoPassWriter.finish()
-    ShortHash.initCopyFrom(buf)
-  else:
-    w.hashWriter.reInit(w.tracker)
-    w.hashWriter.appendBranch(v)
-    let buf = w.hashWriter.finish()
-    ShortHash.initCopyFrom(buf.data)
-
-func keyAtIndex(b: var OrderedTrieRootBuilder, i: int): RlpIntBuf =
-  # Given a leaf index, compute the rlp-encoded key
+func keyAtIndex(b: var OrderedTrieRootBuilder, i: int): KeyBuf =
+  # Given a leaf index, compute the rlp-encoded key - up to 2**32 indices are
+  # supported which should be plenty.
   let key =
     if i <= 0x7f:
       if i == min(0x7f, b.leaves.len - 1):
-        0'u64
+        0'u32
       else:
-        uint64 i + 1
+        uint32 i + 1
     else:
-      uint64 i
-  rlp.encodeInt(key)
+      uint32 i
+  RlpBuf.encode(key)
 
-func nibble(v: RlpIntBuf, i: int): byte =
+func nibble(v: KeyBuf, i: int): byte =
   let data = v.data[i shr 1]
   if (i and 1) != 0:
     data and 0xf
   else:
     data shr 4
 
-func nibbles(v: RlpIntBuf): int =
+func nibbles(v: KeyBuf): int =
   v.len * 2
 
-func sharedPrefixLen(a, b: RlpIntBuf): int =
+func sharedPrefixLen(a, b: KeyBuf): int =
   # Number of nibbles the two buffers have in common
   for i in 0 ..< min(a.len, b.len):
     if a[i] != b[i]:
+      let ni = i shl 1
       return
-        if a.nibble(i * 2) == b.nibble(i * 2):
-          i * 2 + 1
+        if a.nibble(ni) == b.nibble(ni):
+          ni + 1
         else:
-          i * 2
+          ni
   min(a.len, b.len)
 
-func hexPrefixEncode(
-    r: RlpIntBuf, ibegin, iend: int, isLeaf = false
-): ArrayBuf[10, byte] =
+func hexPrefixEncode(r: KeyBuf, ibegin, iend: int, isLeaf = false): KeyPfxBuf =
   let nibbleCount = iend - ibegin
   var oddnessFlag = (nibbleCount and 1) != 0
   result.setLen((nibbleCount div 2) + 1)
@@ -181,7 +107,7 @@ func hexPrefixEncode(
       result[writeHead] = nextNibble shl 4
     oddnessFlag = not oddnessFlag
 
-proc keyToIndex(b: var OrderedTrieRootBuilder, key: uint64): int =
+proc keyToIndex(b: var OrderedTrieRootBuilder, key: uint32): int =
   ## Given a key, compute its position according to the rlp-encoded integer
   ## ordering, ie the order that would result from encoding the key
   ## with RLP, "shortest big endian encoding" and sorting lexicographically -
@@ -189,54 +115,46 @@ proc keyToIndex(b: var OrderedTrieRootBuilder, key: uint64): int =
   if key == 0:
     # Key 0 goes into position 0x7f or last, depending on how many there are
     min(0x7f, b.leaves.len - 1)
-  elif key <= uint64 min(0x7f, b.leaves.len - 1):
+  elif key <= uint32 min(0x7f, b.leaves.len - 1):
     int key - 1
   else:
     int key
 
-proc updateHash(
-    b: var OrderedTrieRootBuilder, w: var TrieRlpWriter, key: uint64, v: auto
-) =
+proc updateHash(b: var OrderedTrieRootBuilder, key: uint32, v: auto) =
   let
     pos = b.keyToIndex(key)
-    cur = rlp.encodeInt(key)
-  b.leaves[pos] =
-    try:
-      # compute the longest shared nibble prefix between a key and its sorted
-      # neighbours which determines how much of the key is left in the leaf
-      # itself during encoding
-      let spl =
-        if b.leaves.len == 1:
-          -1 # If there's only one leaf, the whole key is used as leaf path
+    cur = RlpBuf.encode(key)
+  # compute the longest shared nibble prefix between a key and its sorted
+  # neighbours which determines how much of the key is left in the leaf
+  # itself during encoding
+  let spl =
+    if b.leaves.len == 1:
+      -1 # If there's only one leaf, the whole key is used as leaf path
+    else:
+      if pos + 1 < b.leaves.len:
+        let next = b.keyAtIndex(pos + 1)
+        if pos > 0:
+          let prev = b.keyAtIndex(pos - 1)
+          max(prev.sharedPrefixLen(cur), next.sharedPrefixLen(cur))
         else:
-          if pos + 1 < b.leaves.len:
-            let next = b.keyAtIndex(pos + 1)
-            if pos > 0:
-              let prev = b.keyAtIndex(pos - 1)
-              max(prev.sharedPrefixLen(cur), next.sharedPrefixLen(cur))
-            else:
-              next.sharedPrefixLen(cur)
-          else:
-            let prev = b.keyAtIndex(pos - 1)
-            prev.sharedPrefixLen(cur)
+          next.sharedPrefixLen(cur)
+      else:
+        let prev = b.keyAtIndex(pos - 1)
+        prev.sharedPrefixLen(cur)
+  b.leaves[pos] =
+    encodeLeaf(cur.hexPrefixEncode(spl + 1, cur.nibbles, isLeaf = true), v)
 
-      w.encodeLeaf(cur.hexPrefixEncode(spl + 1, cur.nibbles, isLeaf = true), v)
-    except RlpError:
-      raiseAssert "RLP failures not expected"
-
-proc add*[T](b: var OrderedTrieRootBuilder, w: var TrieRlpWriter, v: openArray[T]) =
+proc add*[T](b: var OrderedTrieRootBuilder, v: openArray[T]) =
   ## Add items to the trie root builder, calling `rlp.encode(item)` to compute
   ## the value of the item. The total number of items added before calling
   ## `rootHash` must equal what was given in `init`.
   for item in v:
-    b.updateHash(w, uint64 b.items, item)
+    b.updateHash(uint32 b.items, item)
     b.items += 1
 
-proc computeKey(
-    b: var OrderedTrieRootBuilder, w: var TrieRlpWriter, rng: Slice[int], depth: int
-): ShortHash =
+proc computeKey(b: var OrderedTrieRootBuilder, rng: Slice[int], depth: int): NodeKey =
   if rng.len == 0:
-    ShortHash.initCopyFrom([byte 128]) # RLP of empty list
+    NodeKey()
   elif rng.len == 1: # Leaf
     b.leaves[rng.a]
   else: # Branch (or extension)
@@ -257,7 +175,7 @@ proc computeKey(
       p = sharedPrefixLen(ka, b.keyAtIndex(rng.b))
 
     if p == depth: # No shared prefix - this is a branch
-      var branchNode {.noinit.}: array[16, ShortHash]
+      var branchNode {.noinit.}: array[16, NodeKey]
       # Sub-divide the keys by nibble and recurse
       var pos = rng.a
       for n in 0 .. 15:
@@ -267,24 +185,22 @@ proc computeKey(
           x += 1
 
         if x > 0:
-          branchNode[n] = b.computeKey(w, pos .. pos + x - 1, depth + 1)
+          branchNode[n] = b.computeKey(pos .. pos + x - 1, depth + 1)
         else:
-          branchNode[n].n = 0
+          branchNode[n] = NodeKey()
         pos += x
 
-      w.encodeBranch(branchNode)
+      encodeBranch(branchNode)
     else:
-      w.encodeExtension(
-        ka.hexPrefixEncode(depth, p, isLeaf = false), b.computeKey(w, rng, p)
+      encodeExtension(
+        ka.hexPrefixEncode(depth, p, isLeaf = false), b.computeKey(rng, p)
       )
 
-proc rootHash*(b: var OrderedTrieRootBuilder, w: var TrieRlpWriter): Root =
+proc rootHash*(b: var OrderedTrieRootBuilder): Root =
   doAssert b.items == b.leaves.len, "Items added does not match initial length"
-  let h = b.computeKey(w, 0 ..< b.leaves.len, 0)
-  if h.len == 32:
-    Root(h.buf)
-  else:
-    keccak256(h.data)
+  # A node key of length 32 is its own hash; shorter keys are hashed here,
+  # including the empty key which yields the empty root hash
+  b.computeKey(0 ..< b.leaves.len, 0).to(Root)
 
 proc orderedTrieRoot*[T](items: openArray[T]): Root =
   ## Compute the MPT root of a list of items using their rlp-encoded index as
@@ -295,9 +211,8 @@ proc orderedTrieRoot*[T](items: openArray[T]): Root =
   ##
   ## The given values will be rlp-encoded using `rlp.encode`.
   var b = OrderedTrieRootBuilder.init(items.len)
-  var w = TrieRlpWriter.init()
-  b.add(w, items)
-  b.rootHash(w)
+  b.add(items)
+  b.rootHash()
 
 when isMainModule: # A small benchmark
   import std/[monotimes, times], ./[hexary, db]
@@ -305,25 +220,23 @@ when isMainModule: # A small benchmark
   let n = 1000000
   echo "Testing ", n
   let values = block:
-    var tmp: seq[uint64]
+    var tmp: seq[uint32]
     for i in 0 .. n:
-      tmp.add i.uint64
+      tmp.add i.uint32
     tmp
 
   let x0 = getMonoTime()
   let b1 = block:
-    var
-      b = OrderedTrieRootBuilder.init(values.len)
-      w = TrieRlpWriter.init()
-
-    b.add(w, values)
-    b.rootHash(w)
+    var b = OrderedTrieRootBuilder.init(values.len)
+    b.add(values)
+    b.rootHash()
   echo b1
   let x1 = getMonoTime()
   let b2 = block:
     var db2 = initHexaryTrie(newMemoryDB())
     for v in values:
-      db2.put(rlp.encode(v), rlp.encode(v))
+      let e = RlpBuf.encode(v)
+      db2.put(e.data, e.data)
 
     db2.rootHash()
   let x2 = getMonoTime()

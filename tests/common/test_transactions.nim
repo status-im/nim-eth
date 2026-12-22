@@ -313,10 +313,11 @@ proc parts(tx: Transaction): TxParts {.raises: [RlpError].} =
 proc toBytes(
     p: TxParts, numInList = p.fields.len, extra: seq[byte] = @[]): seq[byte] =
   ## Fields past `numInList` are appended after the end of the list
-  var w = initRlpList(numInList)
-  for i in 0 ..< numInList:
-    w.appendRawBytes(p.fields[i])
-  var bytes = p.prefix & w.finish()
+  let list = RlpBuf.withEncoder(w):
+    w.withListLen(ww):
+      for i in 0 ..< numInList:
+        ww.appendRawBytes(p.fields[i])
+  var bytes = p.prefix & list
   for i in numInList ..< p.fields.len:
     bytes.add p.fields[i]
   bytes & extra
@@ -361,10 +362,8 @@ suite "Transaction decoding":
       let bytes = c.tx.parts.toBytes(extra = @[byte 0x01])
       expect MalformedRlpError:
         discard rlp.decode(bytes, Transaction)
-      var w = initRlpList(1)
-      w.append(bytes)
       expect MalformedRlpError:
-        discard rlp.decode(w.finish(), seq[Transaction])
+        discard rlp.decode(RlpBuf.encode([bytes]), seq[Transaction])
 
   test "Recipient encoded as a list":
     for c in txCases:
@@ -400,12 +399,8 @@ suite "Transaction decoding":
     for c in txCases[1 .. ^1]:
       checkpoint $c.tx.txType
       var p = c.tx.parts
-      var w = initRlpList(1)
-      w.startList(3)
-      w.append(source)
-      w.append(@[storageKey])
-      w.append(1'u64)
-      p.fields[c.accessListIdx] = w.finish()
+      p.fields[c.accessListIdx] =
+        RlpBuf.encode([ (source, @[storageKey], 1'u64) ], seq[byte])
       expect MalformedRlpError:
         discard rlp.decode(p.toBytes(), Transaction)
 
@@ -413,24 +408,34 @@ suite "Transaction decoding":
     for c in txCases[1 .. ^1]:
       checkpoint $c.tx.txType
       var p = c.tx.parts
-      var w = initRlpList(1)
-      w.startList(1)
-      w.append(source)
-      p.fields[c.accessListIdx] = w.finish()
+      p.fields[c.accessListIdx] = RlpBuf.encode([ (source,) ], seq[byte])
       expect RlpTypeMismatch:
         discard rlp.decode(p.toBytes(), Transaction)
 
   test "Authorization with extra element":
     var p = txEip7702(1).parts
-    var w = initRlpList(1)
-    w.startList(7)
-    w.append(1'u64)
-    w.append(source)
-    w.append(2'u64)
-    w.append(1'u64)
-    w.append(4'u64)
-    w.append(5'u64)
-    w.append(6'u64)
-    p.fields[9] = w.finish()
+    p.fields[9] = RlpBuf.encode(
+      [ (1'u64, source, 2'u64, 1'u64, 4'u64, 5'u64, 6'u64) ], seq[byte])
     expect MalformedRlpError:
       discard rlp.decode(p.toBytes(), Transaction)
+
+  test "Frame tx with nonce keys":
+    let tx = Transaction(
+      txType:    TxEip8141,
+      chainId:   chainId(1),
+      nonceKeys: @[0.u256],
+      sender:    source,
+      frames:    @[TransactionFrame()])
+    expect MalformedRlpError:
+      discard rlp.decode(rlp.encode(tx), Transaction)
+
+  test "Frame tx frame count":
+    var tx = Transaction(
+      txType:  TxEip8141,
+      chainId: chainId(1),
+      sender:  source,
+      frames:  newSeq[TransactionFrame](64))
+    check rlp.decode(rlp.encode(tx), Transaction).frames.len == 64
+    tx.frames.add TransactionFrame()
+    expect MalformedRlpError:
+      discard rlp.decode(rlp.encode(tx), Transaction)

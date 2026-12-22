@@ -5,9 +5,9 @@
 #   * Apache v2 license (license terms in the root directory or at https://www.apache.org/licenses/LICENSE-2.0).
 # at your option. This file may not be copied, modified, or distributed except according to those terms.
 
-{.push raises: [].}
+{.push gcsafe, raises: [].}
 
-import ./priv/defs, utils, stacked_counters
+import ./[stacked_counters, utils]
 
 const InlineListLengths = 8
   ## Enough for the lists of a transaction or receipt - encoding one then
@@ -23,14 +23,14 @@ type
     inline: array[InlineListLengths, int]
     spilled: seq[int]
 
-  StaticRlpLengthTracker*[N: static int] = object
+  StaticRlpLengthTracker*[N: static int, Mode] = object
     pendingLists: StaticStackedCounters[N, PendingListItem]
     wrappedEncodings: DynamicStackedCounters[PendingWrapItem]
     lengths*: ListLengths
     wrapLengths*: seq[int]
     totalLength*: int
 
-  DynamicRlpLengthTracker* = object
+  DynamicRlpLengthTracker*[Mode] = object
     pendingLists: DynamicStackedCounters[PendingListItem]
     wrappedEncodings: DynamicStackedCounters[PendingWrapItem]
     lengths*: ListLengths
@@ -86,7 +86,7 @@ proc processWrapCounter(
     # nested/wrapped encoding of a single byte lesser than 128(BLOB_START_MARKER)
     # is not required the byte itself is its own encoding
     prefixLen = 0
-    # NOTE: encoding len is 1 but is set to 0 to differentiate between 
+    # NOTE: encoding len is 1 but is set to 0 to differentiate between
     # single byte <128 versus single byte >=128 on the second pass
     encodingLen = 0
 
@@ -181,7 +181,7 @@ func writeInt*(self: var RlpLengthTracker, i: SomeUnsignedInt) =
   elif i == typeof(i)(0):
     self.totalLength += 1
   else:
-    let lenBytes = i.bytesNeeded
+    let lenBytes = i.shortBELen
     self.totalLength += prefixLength(lenBytes) + lenBytes
 
   self.decrementCounters(isSelfEncoding)

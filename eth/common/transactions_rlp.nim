@@ -5,10 +5,10 @@
 #   * Apache v2 license (license terms in the root directory or at https://www.apache.org/licenses/LICENSE-2.0).
 # at your option. This file may not be copied, modified, or distributed except according to those terms.
 
-{.push raises: [].}
+{.push raises: [], checks: off.}
 
 import
-  "."/[addresses_rlp, base_rlp, hashes_rlp, transactions],
+  ./[addresses_rlp, base_rlp, hashes_rlp, transactions],
   ../rlp,
   ../rlp/[length_writer, two_pass_writer, hash_writer]
 
@@ -17,20 +17,49 @@ from stew/endians2 import toBytesBE
 
 export addresses_rlp, base_rlp, hashes_rlp, transactions, rlp
 
-proc appendTxLegacy(w: var RlpWriter, tx: Transaction) =
-  w.startList(9)
+type
+  RlpCounter[Mode] = object
+    count: int
+  SomeRlpWriter = RlpWriter | RlpCounter | RlpBufWriter
+
+template append(w: var RlpCounter, field: auto) =
+  w.count += 1
+
+template withStartList(w: RlpWriter, ww: untyped{nkIdent}, body: untyped) =
+  let count = block:
+    var ww: RlpCounter[typeof(w)]
+    body
+    ww.count
+  w.startList(count)
+  block:
+    template ww(): untyped {.inject.} =
+      w
+
+    body
+
+template isRlpObject*(
+    T: type[Authorization | AccessPair | TransactionFrame]
+): bool =
+  true
+
+proc appendTxLegacy(w: var SomeRlpWriter, tx: Transaction, signed: static bool, eip155 = false) =
   w.append(tx.nonce)
   w.append(tx.gasPrice)
   w.append(tx.gasLimit)
   w.append(tx.to)
   w.append(tx.value)
   w.append(tx.payload)
-  w.append(tx.V)
-  w.append(tx.R)
-  w.append(tx.S)
+  when signed:
+    w.append(tx.V)
+    w.append(tx.R)
+    w.append(tx.S)
+  else:
+    if eip155:
+      w.append(tx.chainId)
+      w.append(0'u8)
+      w.append(0'u8)
 
-proc appendTxEip2930(w: var RlpWriter, tx: Transaction) =
-  w.startList(11)
+proc appendTxEip2930(w: var SomeRlpWriter, tx: Transaction, signed: static bool) =
   w.append(tx.chainId)
   w.append(tx.nonce)
   w.append(tx.gasPrice)
@@ -39,12 +68,12 @@ proc appendTxEip2930(w: var RlpWriter, tx: Transaction) =
   w.append(tx.value)
   w.append(tx.payload)
   w.append(tx.accessList)
-  w.append(tx.V)
-  w.append(tx.R)
-  w.append(tx.S)
+  when signed:
+    w.append(tx.V)
+    w.append(tx.R)
+    w.append(tx.S)
 
-proc appendTxEip1559(w: var RlpWriter, tx: Transaction) =
-  w.startList(12)
+proc appendTxEip1559(w: var SomeRlpWriter, tx: Transaction, signed: static bool) =
   w.append(tx.chainId)
   w.append(tx.nonce)
   w.append(tx.maxPriorityFeePerGas)
@@ -54,12 +83,12 @@ proc appendTxEip1559(w: var RlpWriter, tx: Transaction) =
   w.append(tx.value)
   w.append(tx.payload)
   w.append(tx.accessList)
-  w.append(tx.V)
-  w.append(tx.R)
-  w.append(tx.S)
+  when signed:
+    w.append(tx.V)
+    w.append(tx.R)
+    w.append(tx.S)
 
-proc appendTxEip4844(w: var RlpWriter, tx: Transaction) =
-  w.startList(14)
+proc appendTxEip4844(w: var SomeRlpWriter, tx: Transaction, signed: static bool) =
   w.append(tx.chainId)
   w.append(tx.nonce)
   w.append(tx.maxPriorityFeePerGas)
@@ -71,21 +100,12 @@ proc appendTxEip4844(w: var RlpWriter, tx: Transaction) =
   w.append(tx.accessList)
   w.append(tx.maxFeePerBlobGas)
   w.append(tx.versionedHashes)
-  w.append(tx.V)
-  w.append(tx.R)
-  w.append(tx.S)
+  when signed:
+    w.append(tx.V)
+    w.append(tx.R)
+    w.append(tx.S)
 
-proc append*(w: var RlpWriter, x: Authorization) =
-  w.startList(6)
-  w.append(x.chainId)
-  w.append(x.address)
-  w.append(x.nonce)
-  w.append(x.yParity)
-  w.append(x.r)
-  w.append(x.s)
-
-proc appendTxEip7702(w: var RlpWriter, tx: Transaction) =
-  w.startList(13)
+proc appendTxEip7702(w: var SomeRlpWriter, tx: Transaction, signed: static bool) =
   w.append(tx.chainId)
   w.append(tx.nonce)
   w.append(tx.maxPriorityFeePerGas)
@@ -96,181 +116,182 @@ proc appendTxEip7702(w: var RlpWriter, tx: Transaction) =
   w.append(tx.payload)
   w.append(tx.accessList)
   w.append(tx.authorizationList)
-  w.append(tx.V)
-  w.append(tx.R)
-  w.append(tx.S)
+  when signed:
+    w.append(tx.V)
+    w.append(tx.R)
+    w.append(tx.S)
 
-proc append*(w: var RlpWriter, x: TransactionFrame) =
-  w.startList(6)
+proc appendFields*(w: var SomeRlpWriter, x: TransactionFrame) =
   w.append(x.mode)
   w.append(x.flags)
   w.append(x.target)
-  block:
-    w.startList(2)
-    w.append(x.gasLimit)
-    w.append(x.stateGasLimit)
+  w.append((x.gasLimit, x.stateGasLimit))
   w.append(x.value)
   w.append(x.data)
 
-proc appendTxEip8141(w: var RlpWriter, tx: Transaction) =
-  w.startList(8)
+proc append*(w: var RlpWriter, x: TransactionFrame) =
+  w.withStartList(ww):
+    ww.appendFields(x)
+
+const
+  EIP8141_PROOF_MODE* = 3
+  EIP8141_PROOF_CLAIM_LENGTH* = 64
+  EIP8141_MAX_FRAMES* = 64
+
+template isHashWriter(_: type): bool = false
+template isHashWriter(_: type RlpBufWriter[RlpHashBuf]): bool = true
+template isHashWriter(_: type RlpBufWriter[RlpLenBuf[RlpHashBuf]]): bool = true
+template isHashWriter(_: type RlpHashWriter): bool = true
+template isHashWriter(_: type RlpCounter[RlpHashWriter]): bool = true
+template isHashWriter[N](_: type StaticRlpLengthTracker[N, RlpHashWriter]): bool = true
+template isHashWriter[N](_: type RlpCounter[StaticRlpLengthTracker[N, RlpHashWriter]]): bool = true
+template isHashWriter(_: type DynamicRlpLengthTracker[RlpHashWriter]): bool = true
+template isHashWriter(_: type RlpCounter[DynamicRlpLengthTracker[RlpHashWriter]]): bool = true
+
+func rlpHashForSigning*(tx: Transaction, eip155: bool): Hash32
+
+proc appendTxEip8141(w: var SomeRlpWriter, tx: Transaction, signed: static bool) =
+  ## The EIP-8141 field list - frame transactions carry no signature fields,
+  ## so `signed` only selects the proof-frame encoding: the unsigned encoding
+  ## slices proof frames as in the EIP (the transaction is hashed before it is
+  ## validated, so its proof frames may be shorter than a claim), the signed
+  ## one keeps the frame data as-is.
   w.append(tx.chainId)
   w.append(tx.nonceKeys)
   w.append(tx.nonceSeq)
   w.append(tx.sender)
-  w.append(tx.frames)
-  w.append(tx.signatures)
-  block:
-    w.startList(2)
-    w.append(tx.maxFeePerGas)
-    w.append(tx.maxPriorityFeePerGas)
+  when signed:
+    w.append(tx.frames)
+  else:
+    when typeof(w) is RlpBufWriter:
+      w.withListLen(ww):
+        for frame in tx.frames:
+          ww.appendFrame(frame)
+    else:
+      w.startList(tx.frames.len)
+      for frame in tx.frames:
+        w.appendFrame(frame)
+  w.append((tx.maxFeePerGas, tx.maxPriorityFeePerGas))
   w.append(tx.versionedHashes)
 
-proc appendTxPayload(w: var RlpWriter, tx: Transaction) =
+proc appendFields*(w: var SomeRlpWriter, tx: Transaction) =
   case tx.txType
   of TxLegacy:
-    w.appendTxLegacy(tx)
+    w.appendTxLegacy(tx, true, tx.isEip155())
   of TxEip2930:
-    w.appendTxEip2930(tx)
+    w.appendTxEip2930(tx, true)
   of TxEip1559:
-    w.appendTxEip1559(tx)
+    w.appendTxEip1559(tx, true)
   of TxEip4844:
-    w.appendTxEip4844(tx)
+    w.appendTxEip4844(tx, true)
   of TxEip7702:
-    w.appendTxEip7702(tx)
+    w.appendTxEip7702(tx, true)
   of TxType5:
     doAssert(false, "appendTxPayload: Unsupported tx type 5")
   of TxEip8141:
-    w.appendTxEip8141(tx)
+    when isHashWriter(typeof(w)):
+      ## The transaction hash is keccak(0x06 || rlp([compute_sig_hash(tx),
+      ## witness_hash])), where the witness hash binds the proofs that the
+      ## signature hash elides.
+      let
+        signatureHash = rlpHashForSigning(tx, true)
+        witnessHash = withKeccak256:
+          for frame in tx.frames:
+            if frame.mode == EIP8141_PROOF_MODE:
+              let proofStart = min(frame.data.len, EIP8141_PROOF_CLAIM_LENGTH)
+              h.update(keccak256(frame.data.toOpenArray(proofStart, frame.data.len-1)).data)
+      w.append(signatureHash)
+      w.append(witnessHash)
+    else:
+      w.appendTxEip8141(tx, true)
+
+proc appendTxPayload*(w: var RlpWriter, tx: Transaction) =
+  ## Encodes the transaction as an RLP list of its fields - the list header
+  ## included, so the result is a self-contained RLP item. Downstream users
+  ## embed it as a list item (e.g. pooled transactions), hence the header.
+  w.withStartList(ww):
+    ww.appendFields(tx)
+
+proc appendTxPayload*(w: var RlpBufWriter, tx: Transaction) =
+  ## Encodes the transaction as an RLP list of its fields - the list header
+  ## included, so the result is a self-contained RLP item. Downstream users
+  ## embed it as a list item (e.g. pooled transactions), hence the header.
+  w.withListLen(ww):
+    ww.appendFields(tx)
 
 proc append*(w: var RlpWriter, tx: Transaction) =
-  if tx.txType != TxLegacy:
+  if tx.txType in TxTyped:
     # since the tx type is encoded outside the transaction type its encoding
     # cannot be considered a part of the rlp list that encodes the type. Hence
     # we exclude it from affecting the list counters
     w.appendDetached(tx.txType.uint8)
   w.appendTxPayload(tx)
 
-proc rlpEncodeLegacy(w: var RlpWriter, tx: Transaction) =
-  w.startList(6)
-  w.append(tx.nonce)
-  w.append(tx.gasPrice)
-  w.append(tx.gasLimit)
-  w.append(tx.to)
-  w.append(tx.value)
-  w.append(tx.payload)
-
-proc rlpEncodeEip155(w: var RlpWriter, tx: Transaction) =
-  w.startList(9)
-  w.append(tx.nonce)
-  w.append(tx.gasPrice)
-  w.append(tx.gasLimit)
-  w.append(tx.to)
-  w.append(tx.value)
-  w.append(tx.payload)
-  w.append(tx.chainId)
-  w.append(0'u8)
-  w.append(0'u8)
+proc rlpEncodeLegacy(w: var RlpWriter, tx: Transaction, eip155: bool) =
+  w.withStartList(ww):
+    ww.appendTxLegacy(tx, false, eip155)
 
 proc rlpEncodeEip2930(w: var RlpWriter, tx: Transaction) =
-  w.appendDetached(uint8(TxEip2930))
-  w.startList(8)
-  w.append(tx.chainId)
-  w.append(tx.nonce)
-  w.append(tx.gasPrice)
-  w.append(tx.gasLimit)
-  w.append(tx.to)
-  w.append(tx.value)
-  w.append(tx.payload)
-  w.append(tx.accessList)
+  w.withStartList(ww):
+    ww.appendTxEip2930(tx, false)
 
 proc rlpEncodeEip1559(w: var RlpWriter, tx: Transaction) =
-  w.appendDetached(uint8(TxEip1559))
-  w.startList(9)
-  w.append(tx.chainId)
-  w.append(tx.nonce)
-  w.append(tx.maxPriorityFeePerGas)
-  w.append(tx.maxFeePerGas)
-  w.append(tx.gasLimit)
-  w.append(tx.to)
-  w.append(tx.value)
-  w.append(tx.payload)
-  w.append(tx.accessList)
+  w.withStartList(ww):
+    ww.appendTxEip1559(tx, false)
 
 proc rlpEncodeEip4844(w: var RlpWriter, tx: Transaction) =
-  w.appendDetached(uint8(TxEip4844))
-  w.startList(11)
-  w.append(tx.chainId)
-  w.append(tx.nonce)
-  w.append(tx.maxPriorityFeePerGas)
-  w.append(tx.maxFeePerGas)
-  w.append(tx.gasLimit)
-  w.append(tx.to)
-  w.append(tx.value)
-  w.append(tx.payload)
-  w.append(tx.accessList)
-  w.append(tx.maxFeePerBlobGas)
-  w.append(tx.versionedHashes)
+  w.withStartList(ww):
+    ww.appendTxEip4844(tx, false)
 
 proc rlpEncodeEip7702(w: var RlpWriter, tx: Transaction) =
-  w.appendDetached(uint8(TxEip7702))
-  w.startList(10)
-  w.append(tx.chainId)
-  w.append(tx.nonce)
-  w.append(tx.maxPriorityFeePerGas)
-  w.append(tx.maxFeePerGas)
-  w.append(tx.gasLimit)
-  w.append(tx.to)
-  w.append(tx.value)
-  w.append(tx.payload)
-  w.append(tx.accessList)
-  w.append(tx.authorizationList)
+  w.withStartList(ww):
+    ww.appendTxEip7702(tx, false)
 
-func findOffset(data: openArray[byte]): int =
-  for i, c in data:
-    if c != 0.byte:
-      return i
-  doAssert(false, "unreachable code")
+proc appendFrameFields(w: var SomeRlpWriter, frame: TransactionFrame) =
+  w.append(frame.mode)
+  w.append(frame.flags)
+  w.append(frame.target)
+  w.append((frame.gasLimit, frame.stateGasLimit))
+  w.append(frame.value)
+  if frame.mode == EIP8141_PROOF_MODE:
+    # [data[0:64], len(data[64:])], sliced as in the EIP: the transaction
+    # is hashed before it is validated, so its proof frames may be shorter
+    # than a claim.
+    let claimLength = min(frame.data.len, EIP8141_PROOF_CLAIM_LENGTH)
+    template writeClaim(ww) =
+      ww.append(frame.data.toOpenArray(0, claimLength-1))
+      ww.append(uint64(frame.data.len - claimLength))
 
-proc appendSignature(w: var RlpWriter, sig: FrameSignature) =
-  w.startList(4)
-  w.append(sig.scheme)
-  w.append(sig.signer)
-  w.append(sig.msg)
-  if sig.msg.len == 0 and sig.signature.len > 0:
-    let
-      length = sig.signature.len.uint64.toBytesBE
-      offset = length.findOffset()
-    w.append(length.toOpenArray(offset, length.len-1))
+    when typeof(w) isnot RlpBufWriter:
+      w.startList(2)
+      w.writeClaim()
+    else:
+      w.withListLen(ww):
+        ww.writeClaim()
   else:
-    w.append(sig.signature)
+    w.append(frame.data)
 
-proc appendSignatures(w: var RlpWriter, sigs: openArray[FrameSignature]) =
-  w.startList(sigs.len)
-  for sig in sigs:
-    w.appendSignature(sig)
+proc appendFrame(w: var RlpWriter, frame: TransactionFrame) =
+  w.startList(6)
+  w.appendFrameFields(frame)
+
+proc appendFrame(w: var RlpBufWriter, frame: TransactionFrame) =
+  w.withListLen(ww):
+    ww.appendFrameFields(frame)
 
 proc rlpEncodeEip8141(w: var RlpWriter, tx: Transaction) =
-  w.appendDetached(uint8(TxEip8141))
-  w.startList(8)
-  w.append(tx.chainId)
-  w.append(tx.nonceKeys)
-  w.append(tx.nonceSeq)
-  w.append(tx.sender)
-  w.append(tx.frames)
-  w.appendSignatures(tx.signatures)
-  block:
-    w.startList(2)
-    w.append(tx.maxFeePerGas)
-    w.append(tx.maxPriorityFeePerGas)
-  w.append(tx.versionedHashes)
+  w.startList(7)
+  w.appendTxEip8141(tx, false)
 
 proc encodeUnsignedTransaction*(w: var RlpWriter, tx: Transaction, eip155: bool) =
   ## Encode transaction data in preparation for signing or signature checking.
   ## For signature checking, set `eip155 = tx.isEip155`
+  if tx.txType in TxTyped:
+    w.appendDetached(uint8(tx.txType))
+
   case tx.txType
   of TxLegacy:
-    if eip155: w.rlpEncodeEip155(tx) else: w.rlpEncodeLegacy(tx)
+    w.rlpEncodeLegacy(tx, eip155)
   of TxEip2930:
     w.rlpEncodeEip2930(tx)
   of TxEip1559:
@@ -284,23 +305,39 @@ proc encodeUnsignedTransaction*(w: var RlpWriter, tx: Transaction, eip155: bool)
   of TxEip8141:
     w.rlpEncodeEip8141(tx)
 
+proc appendForSigning(w: var RlpBufWriter, tx: Transaction, eip155: bool) =
+  ## Two-pass version of `encodeUnsignedTransaction` - encode transaction
+  ## data in preparation for signing or signature checking.
+  ## For signature checking, set `eip155 = tx.isEip155`.
+  if tx.txType in TxTyped:
+    w.appendRawBytes([uint8(tx.txType)])
+
+  w.withListLen(ww):
+    case tx.txType
+    of TxLegacy:
+      ww.appendTxLegacy(tx, false, eip155)
+    of TxEip2930:
+      ww.appendTxEip2930(tx, false)
+    of TxEip1559:
+      ww.appendTxEip1559(tx, false)
+    of TxEip4844:
+      ww.appendTxEip4844(tx, false)
+    of TxEip7702:
+      ww.appendTxEip7702(tx, false)
+    of TxType5:
+      doAssert(false, "appendUnsignedTransaction: Unsupported tx type 5")
+    of TxEip8141:
+      ww.appendTxEip8141(tx, false)
+
 proc encodeForSigning*(tx: Transaction, eip155: bool): seq[byte] =
   ## Encode transaction data in preparation for signing or signature checking.
   ## For signature checking, set `eip155 = tx.isEip155`
-  var tracker: DynamicRlpLengthTracker
-  tracker.initLengthTracker()
-  tracker.encodeUnsignedTransaction(tx, eip155)
-  var writer = initTwoPassWriter(tracker)
-  writer.encodeUnsignedTransaction(tx, eip155)
-  move(writer.finish)
+  RlpBuf.withEncoder(w):
+    w.appendForSigning(tx, eip155)
 
 func rlpHashForSigning*(tx: Transaction, eip155: bool): Hash32 =
-  var tracker: DynamicRlpLengthTracker
-  tracker.initLengthTracker()
-  tracker.encodeUnsignedTransaction(tx, eip155)
-  var writer = initHashWriter(tracker)
-  writer.encodeUnsignedTransaction(tx, eip155)
-  writer.finish
+  RlpBuf.withHashBuf(w):
+    w.appendForSigning(tx, eip155)
 
 proc readTxLegacy(rlp: var Rlp, tx: var Transaction) {.raises: [RlpError].} =
   tx.txType = TxLegacy
@@ -367,32 +404,21 @@ proc readTxEip4844(rlp: var Rlp, tx: var Transaction) {.raises: [RlpError].} =
     rlp.read(tx.R)
     rlp.read(tx.S)
 
-func rlpEncodeEip7702(w: var RlpWriter, auth: Authorization) =
-  w.append(0x05'u8)
-  w.startList(3)
-  w.append(auth.chainId)
-  w.append(auth.address)
-  w.append(auth.nonce)
-
-func encodeUnsignedAuth*(w: var RlpWriter, auth: Authorization) =
+func appendForSigning(w: var RlpBufWriter, auth: Authorization) =
   ## Encode authorization data in preparation for signing or signature checking.
-  w.rlpEncodeEip7702(auth)
+  w.append(0x05'u8)
+  w.withListLen(ww):
+    ww.append(auth.chainId)
+    ww.append(auth.address)
+    ww.append(auth.nonce)
 
 func encodeForSigning*(auth: Authorization): seq[byte] =
-  var tracker: DynamicRlpLengthTracker
-  tracker.initLengthTracker()
-  tracker.encodeUnsignedAuth(auth)
-  var writer = initTwoPassWriter(tracker)
-  writer.encodeUnsignedAuth(auth)
-  move(writer.finish)
+  RlpBuf.withEncoder(w):
+    w.appendForSigning(auth)
 
 func rlpHashForSigning*(auth: Authorization): Hash32 =
-  var tracker: DynamicRlpLengthTracker
-  tracker.initLengthTracker()
-  tracker.encodeUnsignedAuth(auth)
-  var writer = initHashWriter(tracker)
-  writer.encodeUnsignedAuth(auth)
-  writer.finish
+  RlpBuf.withHashBuf(ww):
+    ww.appendForSigning(auth)
 
 proc read*(rlp: var Rlp, T: type Authorization): T {.raises: [RlpError].} =
   rlp.consumeList:
@@ -437,11 +463,15 @@ proc readTxEip8141(rlp: var Rlp, tx: var Transaction) {.raises: [RlpError].} =
   tx.txType = TxEip8141
   rlp.consumeList:
     tx.chainId = rlp.read(ChainId)
+    if rlp.isList and not rlp.isEmpty:
+      raise newException(MalformedRlpError, "Frame transaction nonce keys must be empty")
     rlp.read(tx.nonceKeys)
     rlp.read(tx.nonceSeq)
     rlp.read(tx.sender)
-    rlp.read(tx.frames)
-    rlp.read(tx.signatures)
+    for _ in rlp.items:
+      if tx.frames.len == EIP8141_MAX_FRAMES:
+        raise newException(MalformedRlpError, "Frame transaction exceeds MAX_FRAMES")
+      tx.frames.add rlp.read(TransactionFrame)
     rlp.consumeList:
       rlp.read(tx.maxFeePerGas)
       rlp.read(tx.maxPriorityFeePerGas)
@@ -561,3 +591,33 @@ proc append*(rlpWriter: var RlpWriter, txs: seq[Transaction] | openArray[Transac
         # Typed transactions are wrapped in a blob - encode it in place
         rlpWriter.wrapEncoding(1)
         rlpWriter.append(tx)
+
+template maxLen*(_: type RlpBuf, _: type TxType): int = 1
+
+proc append*(w: var RlpBufWriter, tx: Transaction) =
+  ## Encoded as a list of the type-dependent fields - non-legacy transactions
+  ## carry the tx type as a detached byte in front of the list (which is why
+  ## this type needs its own `append` overload rather than relying on the
+  ## generic object `append`).
+  if tx.txType in TxTyped:
+    # since the tx type is encoded outside the transaction list its
+    # encoding cannot be considered a part of the rlp list that encodes
+    # the type
+    w.appendRawBytes([uint8(tx.txType)])
+
+  w.withListLen(ww):
+    ww.appendFields(tx)
+
+proc appendItem*(w: var RlpBufWriter, tx: Transaction) =
+  ## The list-item encoding of a transaction - a legacy transaction is
+  ## appended as-is, a typed one is wrapped in an extra blob layer
+  if tx.txType notin TxTyped:
+    w.append(tx)
+  else:
+    w.appendAsBlob(tx)
+
+template computeTxHash*(tx: Transaction): Hash32 =
+  RlpBuf.computeHash(tx)
+
+func computeHashForSigning*(_: type RlpBuf, tx: Transaction, eip155: bool): Hash32 {.deprecated.} =
+  tx.rlpHashForSigning(eip155)

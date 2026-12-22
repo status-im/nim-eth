@@ -20,21 +20,20 @@ proc signedRecord(
     pairs: openArray[(string, seq[byte])]): seq[byte] =
   ## Build a raw, signed ENR from an explicit ordered list of
   ## (key, encoded-value) pairs
-  template appendPairs(w: var RlpWriter) =
+  template appendPairs(w: var RlpBufWriter) =
     w.append(seqNum)
     for (k, v) in pairs:
       w.append(k)
       w.appendRawBytes(v)
 
-  let content = block:
-    var w = initRlpList(pairs.len * 2 + 1)
-    w.appendPairs()
-    w.finish()
+  let content = RlpBuf.withEncoder(w):
+    w.withListLen(ww):
+      ww.appendPairs()
 
-  var w = initRlpList(pairs.len * 2 + 2)
-  w.append(signNR(pk, content).toRaw())
-  w.appendPairs()
-  w.finish()
+  result = RlpBuf.withEncoder(w):
+    w.withListLen(ww):
+      ww.append(signNR(pk, content).toRaw())
+      ww.appendPairs()
 
 proc buildRecord(payload: openArray[byte]): seq[byte] =
   var i = 0
