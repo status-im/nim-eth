@@ -1,6 +1,6 @@
 mode = ScriptMode.Verbose
 
-version       = "0.10.0"
+version       = "0.11.0"
 author        = "Status Research & Development GmbH"
 description   = "Ethereum Common library"
 license       = "MIT"
