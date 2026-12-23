@@ -14,15 +14,23 @@
 ## - `-d:disableMarchNative`: as in nimbus-eth1's portable releases
 ## - `-d:keccakBmi2=false`, `-d:keccakAvx512=false`, ...: without that version
 ##
-## To compare two commits, copy this file and its `.nims` to the older one.
 ## Pin to a core for stable numbers, e.g. `taskset -c 1`.
 
 {.push raises: [].}
 
 import
   std/[algorithm, monotimes, strutils, times],
-  ../../eth/common/hashes,
-  ../../eth/keccak/keccak_xkcp
+  ../../eth/common/hashes
+
+# `{.all.}` for `keccakFx4Generic`
+import ../../eth/keccak/keccak_xkcp {.all.}
+
+const x86Simd = defined(amd64) and (defined(gcc) or defined(clang))
+
+when x86Simd:
+  import
+    ../../eth/keccak/keccak_x86_avx2,
+    ../../eth/keccak/keccak_x86_avx512
 
 const
   Runs = 9 # each number is the median of this many
@@ -88,15 +96,26 @@ proc main() =
 
   # nimbus-eth1's trie hashes one node at a time, through `keccakF`.
   # The others show what hashing nodes together could gain.
+  template benchFx4(name: string, fx4: untyped) =
+    let ns = medianNs: fx4(states[0], states[1], states[2], states[3])
+    echo alignLeft(name, 43), cell(ns / 4)
+
   let
     x1 = medianNs: keccakF(states[0])
     x2 = medianNs: keccakFx2(states[0], states[1])
-    x4 = medianNs: keccakFx4(states[0], states[1], states[2], states[3])
   echo ""
   echo "permutation, ns per state"
   echo alignLeft("keccakF: one at a time", 43), cell(x1)
   echo alignLeft("keccakFx2: two at once", 43), cell(x2 / 2)
-  echo alignLeft("keccakFx4: four at once", 43), cell(x4 / 4)
+  benchFx4("keccakFx4: as picked for this CPU", keccakFx4)
+
+  # Each version of `keccakFx4` that this CPU runs
+  benchFx4("  without AVX", keccakFx4Generic)
+  when x86Simd:
+    if hasAvx2():
+      benchFx4("  AVX2", keccakFx4Avx2)
+    if hasAvx512():
+      benchFx4("  AVX-512", keccakFx4Avx512)
 
   for s in states:
     sink = sink xor s[0]

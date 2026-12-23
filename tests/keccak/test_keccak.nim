@@ -53,25 +53,25 @@ when x86Simd:
     ../../eth/keccak/keccak_x86_avx2,
     ../../eth/keccak/keccak_x86_avx512
 
-  template checkFx4(fx4: untyped, seed: int) =
-    ## `fx4` against plain code: random states, and the last of three passed twice
-    var rng = initRand(seed)
-    for _ in 0 ..< 1000:
-      var states: array[4, array[25, uint64]]
-      for k in 0 ..< 4:
-        for i in 0 ..< 25:
-          states[k][i] = rng.next()
-      var expected = states
-      for k in 0 ..< 4:
-        keccakFPlain(expected[k])
+template checkFx4(fx4: untyped, seed: int) =
+  ## `fx4` against plain code: random states, and the last of three passed twice
+  var rng = initRand(seed)
+  for _ in 0 ..< 1000:
+    var states: array[4, array[25, uint64]]
+    for k in 0 ..< 4:
+      for i in 0 ..< 25:
+        states[k][i] = rng.next()
+    var expected = states
+    for k in 0 ..< 4:
+      keccakFPlain(expected[k])
 
-      var four = states
-      fx4(four[0], four[1], four[2], four[3])
-      check four == expected
+    var four = states
+    fx4(four[0], four[1], four[2], four[3])
+    check four == expected
 
-      var three = states
-      fx4(three[0], three[1], three[2], three[2])
-      check three[0 .. 2] == expected[0 .. 2]
+    var three = states
+    fx4(three[0], three[1], three[2], three[2])
+    check three[0 .. 2] == expected[0 .. 2]
 
 func hashXkcp(data: openArray[byte]): array[32, byte] =
   keccak256Xkcp(data, result)
@@ -331,6 +331,9 @@ suite "Keccak-f[1600] permutation":
         skip()
     else:
       skip()
+
+  test "keccakFx4Generic on its own: as plain code":
+    checkFx4(keccakFx4Generic, keccakFuzzSeed + 9)
 
   test "keccakFx4Avx512 on its own: as plain code, on CPUs with AVX-512":
     when x86Simd:
