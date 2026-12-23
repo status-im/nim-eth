@@ -5,31 +5,22 @@
 #   * Apache v2 license (license terms in the root directory or at https://www.apache.org/licenses/LICENSE-2.0).
 # at your option. This file may not be copied, modified, or distributed except according to those terms.
 
-## Keccak-f[1600] with AVX-512: one state, or four at once.
+## Keccak-f[1600] on four states at once, with AVX-512.
 ##
 ## AVX-512 brings two instructions Keccak wants:
-## - VPROLQ / VPROLVQ, a 64-bit rotation: one instruction, not AVX2's three
+## - VPROLQ, a 64-bit rotation: one instruction, not AVX2's three
 ## - VPTERNLOGQ, any bitwise function of three inputs: theta's five-way XOR
 ##   in two, chi's `a xor (not b and c)` in one
 ##
-## One state, `keccakFAvx512`:
-## - XKCP's `KeccakP-1600-AVX512.c`, by Ronny Van Keer (public domain, CC0):
-##   https://github.com/XKCP/XKCP/blob/master/lib/low/KeccakP-1600/AVX512/KeccakP-1600-AVX512.c
-## - A 512-bit register holds one row y of the state: lanes x = 0..4 in its
-##   first five slots. Pi is register shuffles; about 40 instructions a round.
-##
-## Four states, `keccakFx4Avx512`:
-## - As in `keccak_x86_avx2`, whose loading and storing it shares: a 256-bit
-##   register holds lane i of the four states.
-## - About half of AVX2's instructions a round, and twice its registers.
+## As in `keccak_x86_avx2`, whose loading and storing it shares: a 256-bit
+## register holds lane i of the four states. About half of AVX2's instructions
+## a round, and twice its registers.
 ##
 ## Where: x86-64 with AVX-512F and AVX-512VL: AMD since Zen 4, Intel Xeons
 ## since Skylake-SP, Intel laptops and desktops from Ice Lake to Rocket Lake.
 ## Intel's later laptops and desktops have none.
 ## - `hasAvx512` checks the CPU at run time.
-## - On Xeons before Ice Lake, 512-bit instructions lower the core's clock
-##   for a while after; `-d:keccakAvx512=false` avoids them.
-## - Only the two permutations are compiled for AVX-512, through `target(...)`:
+## - Only `keccakFx4Avx512` is compiled for AVX-512, through `target(...)`:
 ##   the rest of the program still runs on any x86-64. Builds that turn
 ##   AVX-512 off, like nimbus's `-mno-avx512f`, still get it here.
 
@@ -55,15 +46,11 @@ func hasAvx512*(): bool =
 # AVX-512 intrinsics, from <immintrin.h>
 # ----------------------------------------------------------------------
 #
-# Inlined into the two permutations only, which are compiled for AVX-512.
+# Inlined into `keccakFx4Avx512` only, which is compiled for AVX-512.
 # Arguments named `imm` must be constants of the C code.
 
 {.pragma: avx512, importc, cdecl, header: "<immintrin.h>".}
 
-type M512 {.importc: "__m512i", header: "<immintrin.h>", bycopy.} = object
-  ## Eight 64-bit lanes
-
-# 256-bit, for four states (AVX-512VL)
 func rol(a: M256, imm: cint): M256 {.avx512, importc: "_mm256_rol_epi64".}
   ## Each lane rotated left by `imm`
 func ternlog(
@@ -71,134 +58,11 @@ func ternlog(
 ): M256 {.avx512, importc: "_mm256_ternarylogic_epi64".}
   ## Bit by bit: bit `4a + 2b + c` of `imm`
 
-# 512-bit, for one state (AVX-512F)
-func loadLanes(
-  k: uint8, p: pointer
-): M512 {.avx512, importc: "_mm512_maskz_loadu_epi64".}
-  ## Lane i from `p` where bit i of `k` is set; zero elsewhere
-func storeLanes(
-  p: pointer, k: uint8, v: M512
-) {.avx512, importc: "_mm512_mask_storeu_epi64".}
-  ## Lane i to `p` where bit i of `k` is set
-func `xor`(a, b: M512): M512 {.avx512, importc: "_mm512_xor_si512".}
-func ternlog(
-  a, b, c: M512, imm: cint
-): M512 {.avx512, importc: "_mm512_ternarylogic_epi64".}
-  ## Bit by bit: bit `4a + 2b + c` of `imm`
-func rol(a: M512, imm: cint): M512 {.avx512, importc: "_mm512_rol_epi64".}
-  ## Each lane rotated left by `imm`
-func rolv(a, n: M512): M512 {.avx512, importc: "_mm512_rolv_epi64".}
-  ## Lane i rotated left by lane i of `n`
-func permute(idx, a: M512): M512 {.avx512, importc: "_mm512_permutexvar_epi64".}
-  ## Lane i is lane `idx[i]` of `a`
-func permute2(
-  a, idx, b: M512
-): M512 {.avx512, importc: "_mm512_permutex2var_epi64".}
-  ## Lane i is lane `idx[i]` of `a`, or lane `idx[i] - 8` of `b`
-func unpackLo(a, b: M512): M512 {.avx512, importc: "_mm512_unpacklo_epi64".}
-  ## [a0, b0, a2, b2, a4, b4, a6, b6]
-func unpackHi(a, b: M512): M512 {.avx512, importc: "_mm512_unpackhi_epi64".}
-  ## [a1, b1, a3, b3, a5, b5, a7, b7]
-func blend(k: uint8, a, b: M512): M512 {.avx512, importc: "_mm512_mask_blend_epi64".}
-  ## Lane i from `b` where bit i of `k` is set, else from `a`
-func maskedSet(k: uint8, x: uint64): M512 {.avx512, importc: "_mm512_maskz_set1_epi64".}
-  ## `x` in the lanes where `k` has a bit set; zero elsewhere
-func lanes8(
-  e0, e1, e2, e3, e4, e5, e6, e7: int64
-): M512 {.avx512, importc: "_mm512_setr_epi64".}
-  ## [e0, e1, ..., e7], e0 lowest
-
 const
   Xor3 = 0x96 # a xor b xor c
   Chi = 0xD2 # a xor (not b and c)
-  Row = 0x1F'u8 # the five lanes of a row
 
-# One state
-# ----------------------------------------------------------------------
-
-func keccakFAvx512*(
-    s: var array[25, uint64]
-) {.codegenDecl: "__attribute__((target(\"avx512f\"))) $# $#$#".} =
-  ## The 24 rounds of Keccak-f[1600] on one state, in place.
-  ## - Lane `x + 5*y` holds A[x, y], as in `keccakF`.
-  ## - Needs AVX-512F: see `hasAvx512`.
-  let
-    # Theta: lane x gets C[x - 1] and C[x + 1]
-    thetaPrev = lanes8(4, 0, 1, 2, 3, 5, 6, 7)
-    thetaNext = lanes8(1, 2, 3, 4, 0, 5, 6, 7)
-
-    # Rho: each row's rotations
-    rho0 = lanes8(0, 1, 62, 28, 27, 0, 0, 0)
-    rho1 = lanes8(36, 44, 6, 55, 20, 0, 0, 0)
-    rho2 = lanes8(3, 10, 43, 25, 39, 0, 0, 0)
-    rho3 = lanes8(41, 45, 15, 21, 8, 0, 0, 0)
-    rho4 = lanes8(18, 2, 61, 56, 14, 0, 0, 0)
-
-    # Pi, first half: inside each row
-    pi1Row0 = lanes8(0, 3, 1, 4, 2, 5, 6, 7)
-    pi1Row1 = lanes8(1, 4, 2, 0, 3, 5, 6, 7)
-    pi1Row2 = lanes8(2, 0, 3, 1, 4, 5, 6, 7)
-    pi1Row3 = lanes8(3, 1, 4, 2, 0, 5, 6, 7)
-    pi1Row4 = lanes8(4, 2, 0, 3, 1, 5, 6, 7)
-
-    # Pi, second half: across rows, after chi
-    pi2Lo = lanes8(0, 1, 2, 3, 4, 5, 0 + 8, 2 + 8)
-    pi2Hi = lanes8(0, 1, 2, 3, 4, 5, 1 + 8, 3 + 8)
-    pi2Rows01 = lanes8(0, 1, 0 + 8, 1 + 8, 6, 5, 6, 7)
-    pi2Rows23 = lanes8(2, 3, 2 + 8, 3 + 8, 7, 5, 6, 7)
-    pi2Row4 = lanes8(4, 5, 4 + 8, 5 + 8, 4, 5, 6, 7)
-
-  # One row per register; lanes 5..7 are junk, never stored
-  var
-    r0 = loadLanes(Row, s[0].addr)
-    r1 = loadLanes(Row, s[5].addr)
-    r2 = loadLanes(Row, s[10].addr)
-    r3 = loadLanes(Row, s[15].addr)
-    r4 = loadLanes(Row, s[20].addr)
-
-  for r in 0 ..< 24:
-    # Theta: column parities, then each lane mixed with its neighbours'
-    let
-      c = ternlog(ternlog(r0, r1, r2, cint(Xor3)), r3, r4, cint(Xor3))
-      cPrev = permute(thetaPrev, c)
-      cNext = rol(permute(thetaNext, c), cint(1))
-
-    # Rho, then pi inside each row
-    let
-      b0 = permute(pi1Row0, rolv(ternlog(r0, cNext, cPrev, cint(Xor3)), rho0))
-      b1 = permute(pi1Row1, rolv(ternlog(r1, cNext, cPrev, cint(Xor3)), rho1))
-      b2 = permute(pi1Row2, rolv(ternlog(r2, cNext, cPrev, cint(Xor3)), rho2))
-      b3 = permute(pi1Row3, rolv(ternlog(r3, cNext, cPrev, cint(Xor3)), rho3))
-      b4 = permute(pi1Row4, rolv(ternlog(r4, cNext, cPrev, cint(Xor3)), rho4))
-
-    # Chi, and iota on lane 0
-    let
-      x0 = ternlog(b0, b1, b2, cint(Chi)) xor maskedSet(1, RoundConstants[r])
-      x1 = ternlog(b1, b2, b3, cint(Chi))
-      x2 = ternlog(b2, b3, b4, cint(Chi))
-      x3 = ternlog(b3, b4, b0, cint(Chi))
-      x4 = ternlog(b4, b0, b1, cint(Chi))
-
-    # Pi across rows
-    let
-      lo = permute2(unpackLo(x0, x1), pi2Lo, x4)
-      lo23 = unpackLo(x2, x3)
-      hi = permute2(unpackHi(x0, x1), pi2Hi, x4)
-      hi23 = unpackHi(x2, x3)
-
-    r0 = permute2(lo, pi2Rows01, lo23)
-    r1 = permute2(hi, pi2Rows01, hi23)
-    r2 = permute2(lo, pi2Rows23, lo23)
-    r3 = permute2(hi, pi2Rows23, hi23)
-    r4 = blend(0x10, permute2(lo, pi2Row4, lo23), x4)
-
-  storeLanes(s[0].addr, Row, r0)
-  storeLanes(s[5].addr, Row, r1)
-  storeLanes(s[10].addr, Row, r2)
-  storeLanes(s[15].addr, Row, r3)
-  storeLanes(s[20].addr, Row, r4)
-
-# Four states
+# The permutation
 # ----------------------------------------------------------------------
 #
 # `keccak_x86_avx2`'s round, with fewer instructions.

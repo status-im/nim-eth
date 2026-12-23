@@ -32,8 +32,8 @@ import
   nimcrypto/keccak as ncrypto,
   ../../eth/common/hashes
 
-# `{.all.}` for `keccakFPlain`, the reference for the SIMD paths: on CPUs
-# with AVX-512, `keccakF` is one of them
+# `{.all.}` for `keccakFPlain`, the reference for the other versions:
+# `keccakF` is one of them on most CPUs
 import ../../eth/keccak/keccak_xkcp {.all.}
 
 # `{.all.}` for MAX_CACHED_INPUT_LEN, which the fuzz length distribution below
@@ -314,9 +314,9 @@ suite "Keccak-f[1600] permutation":
       keccakFx4(states[p0], states[p1], states[p2], states[p3])
       check states == expected
 
-  test "keccakFAvx512 on its own: as plain code, on CPUs with AVX-512":
-    when x86Simd:
-      if hasAvx512():
+  test "keccakFBmi2 on its own: as plain code, on CPUs with BMI2":
+    when x86Simd and keccakBmi2:
+      if hasBmi2():
         var rng = initRand(keccakFuzzSeed + 8)
         for _ in 0 ..< 1000:
           var s: array[25, uint64]
@@ -325,7 +325,7 @@ suite "Keccak-f[1600] permutation":
 
           var expected = s
           keccakFPlain(expected)
-          keccakFAvx512(s)
+          keccakFBmi2(s)
           check s == expected
       else:
         skip()

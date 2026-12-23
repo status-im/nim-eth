@@ -100,8 +100,8 @@ template keccakRound(src, dst, c, d: untyped, rc: uint64) =
 
   dst[0] = dst[0] xor rc
 
-func keccakFPlain(state: var array[25, uint64]) =
-  ## `keccakF` in plain 64-bit code
+template keccakRounds(state: var array[25, uint64]) =
+  ## The 24 rounds, in 64-bit code
   var
     a {.noinit.}: array[25, uint64]
     e {.noinit.}: array[25, uint64]
@@ -117,6 +117,10 @@ func keccakFPlain(state: var array[25, uint64]) =
     r += 2
 
   state = a
+
+func keccakFPlain(state: var array[25, uint64]) =
+  ## `keccakF` in plain 64-bit code
+  keccakRounds(state)
 
 const
   keccakSha3* {.booldefine.} = true
@@ -143,15 +147,41 @@ func hasSha3*(): bool =
     (getauxval(16) and (1 shl 17)) != 0 # AT_HWCAP: HWCAP_SHA3
 
 const
+  keccakBmi2* {.booldefine.} = true
+    ## `keccakF` with BMI1 and BMI2, on x86-64 CPUs that have them
+    ## (checked on the first call). `-d:keccakBmi2=false`: plain code.
   keccakAvx512* {.booldefine.} = true
-    ## `keccakF` and `keccakFx4` with AVX-512, on x86-64 CPUs that have it
+    ## `keccakFx4` with AVX-512, on x86-64 CPUs that have it
     ## (checked on the first call). `-d:keccakAvx512=false`: never AVX-512.
   keccakAvx2* {.booldefine.} = true
     ## `keccakFx4` with AVX2, on x86-64 CPUs that have it (checked on the first call).
     ## `-d:keccakAvx2=false`: never AVX2.
-  x86Simd = defined(amd64) and (defined(gcc) or defined(clang))
-  useAvx512 = keccakAvx512 and x86Simd
-  useAvx2 = keccakAvx2 and x86Simd
+  x86Gcc = defined(amd64) and (defined(gcc) or defined(clang))
+  useBmi2 = keccakBmi2 and x86Gcc
+  useAvx512 = keccakAvx512 and x86Gcc
+  useAvx2 = keccakAvx2 and x86Gcc
+
+when useBmi2:
+  func hasBmi2(): bool =
+    ## Whether this CPU runs BMI1 and BMI2.
+    ## GCC and Clang detect the CPU before `main`: this reads their result.
+    var supported: cint
+    {.emit: [
+      supported,
+      " = __builtin_cpu_supports(\"bmi\") && __builtin_cpu_supports(\"bmi2\");",
+    ].}
+
+    supported != 0
+
+  func keccakFBmi2(
+      state: var array[25, uint64]
+  ) {.codegenDecl: "__attribute__((target(\"bmi,bmi2\"))) $# $#$#".} =
+    ## `keccakFPlain`, compiled for BMI1 and BMI2:
+    ## - ANDN: chi's `not b and c` in one instruction
+    ## - RORX: rotations that leave their source intact, so fewer copies
+    ##
+    ## Builds that already target them, as with `-march=native`, gain nothing.
+    keccakRounds(state)
 
 when useAvx512:
   import ./keccak_x86_avx512
@@ -187,10 +217,10 @@ func keccakF*(state: var array[25, uint64]) {.inline.} =
   ## The Keccak-f[1600] permutation, in place.
   ## - Lane `x + 5*y` holds A[x, y].
   ## - A sponge XORs input bytes `8*i ..< 8*i + 8` into lane `i`, little-endian.
-  ## - x86-64 with AVX-512: one row of the state per 512-bit register.
+  ## - x86-64 with BMI1 and BMI2: plain 64-bit code, compiled for them.
   ## - ARM64 with SHA3: `keccakFx2`'s NEON code, with the state passed twice:
   ##   about 1.2x faster than plain code on the Apple M4.
-  ## - Elsewhere, AVX2 included: plain 64-bit code.
+  ## - Elsewhere: plain 64-bit code.
   {.cast(noSideEffect).}: # the pointer only ever changes to an equivalent
     keccakFImpl(state)
 
@@ -242,18 +272,20 @@ func keccakFx4Generic(a, b, c, d: var array[25, uint64]) =
     keccakFx2(d, d)
 
 func selectKeccakF(state: var array[25, uint64]) =
-  # No AVX2 path for one state. Spread over 256-bit registers, the state
+  # No AVX2 or AVX-512 path for one state. Spread over 256-bit registers, the state
   # needs a shuffle or a blend in most steps, and AVX2 has no rotation:
   # - AMD Ryzen (Zen 1): OpenSSL's one-state AVX2 code takes 17 cycles a byte,
   #   against 8.8 for its plain code. Zen issues two AVX2 instructions a cycle,
   #   and runs VPBLENDD on one port only.
   # - Intel Core Ultra 7 255H: a port of that code ran 1.3-1.4x slower than
   #   plain code on P-cores, 2.5x on E-cores.
-  # AVX2 pays off on four states at once: `keccakFx4`.
+  # - AMD EPYC Genoa (Zen 4): XKCP's one-state AVX-512 code made hashes 8-11%
+  #   slower than plain code did.
+  # Both are for four states at once: `keccakFx4`.
   var impl: PermuteX1 = keccakFPlain
-  when useAvx512:
-    if hasAvx512():
-      impl = keccakFAvx512
+  when useBmi2:
+    if hasBmi2():
+      impl = keccakFBmi2
   when useSha3:
     if hasSha3():
       impl = keccakFSha3
