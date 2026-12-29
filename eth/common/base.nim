@@ -139,6 +139,7 @@ makeFixedBytesN(4)
 makeFixedBytesN(8)
 makeFixedBytesN(20)
 makeFixedBytesN(32)
+makeFixedBytesN(40)
 makeFixedBytesN(48)
 makeFixedBytesN(64)
 makeFixedBytesN(96)
@@ -185,7 +186,8 @@ type
   Bytes* = seq[byte] # TODO distinct?
   KzgCommitment* = Bytes48
   KzgProof* = Bytes48
-
+  SignatureHash40* = Bytes40
+  
   ## Chain fork identifier as per EIP-2124/2364/6122
   ForkId* = object
     hash*: Bytes4

@@ -255,7 +255,7 @@ func finish*(h: var KeccakXkcpCtx, output: var openArray[byte]) =
   keccakF(h.state)
   copyMem(addr output[0], addr h.state[0], 32)
 
-func keccak256Xkcp*(input: openArray[byte], output: var array[32, byte]) =
+template keccak256XkcpImpl[N: static[int]](input: openArray[byte], output: var array[N, byte], shakeMode: static[bool] = false) =
   var state: array[25, uint64]
   let stateBytes = cast[ptr UncheckedArray[byte]](addr state[0])
   var
@@ -273,10 +273,32 @@ func keccak256Xkcp*(input: openArray[byte], output: var array[32, byte]) =
 
   for i in 0 ..< remaining:
     stateBytes[i] = stateBytes[i] xor input[pos + i]
-  stateBytes[remaining] = stateBytes[remaining] xor 0x01'u8
+  when shakeMode:
+    stateBytes[remaining] = stateBytes[remaining] xor 0x1F'u8
+  else:
+    stateBytes[remaining] = stateBytes[remaining] xor 0x01'u8
   stateBytes[RATE_BYTES - 1] = stateBytes[RATE_BYTES - 1] xor 0x80'u8
   keccakF(state)
-  copyMem(addr output[0], addr state[0], 32)
+  when shakeMode:    
+    when N == 32:
+      copyMem(addr output[0], addr state[0], 32)
+    elif N == 40:
+      copyMem(addr output[0], addr state[0], 40)
+    else:
+      {.error: "shake256 only support 32 or 40 bytes output".}
+  else:
+    when N != 32:
+      {.error: "keccak256 only support 32 bytes output".}
+    copyMem(addr output[0], addr state[0], 32)
+
+func keccak256Xkcp*(input: openArray[byte], output: var array[32, byte]) =
+  keccak256XkcpImpl(input, output, shakeMode = false)
 
 template keccak256*(input: openArray[byte], output: var array[32, byte]) =
   keccak256Xkcp(input, output)
+
+func shake256Xkcp*[N: static[int]](input: openArray[byte], output: var array[N, byte]) =
+  keccak256XkcpImpl(input, output, shakeMode = true)
+
+template shake256*[N: static[int]](input: openArray[byte], output: var array[N, byte]) =
+  shake256Xkcp(input, output)

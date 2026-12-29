@@ -173,7 +173,7 @@ proc initRlpList*(
   {.pop.}
   startList(result, listSize)
 
-template withTracker*(Mode: type, v, body) =
+template withTracker*(v, body) =
   mixin append
 
   type T = typeof v
@@ -181,9 +181,9 @@ template withTracker*(Mode: type, v, body) =
 
   var tracker {.inject.} =
     when nestedListsDepth > 0:
-      StaticRlpLengthTracker[nestedListsDepth, Mode]()
+      StaticRlpLengthTracker[nestedListsDepth]()
     elif nestedListsDepth == 0:
-      DynamicRlpLengthTracker[Mode]()
+      DynamicRlpLengthTracker()
   tracker.initLengthTracker()
   tracker.append(v)
   body
@@ -191,7 +191,7 @@ template withTracker*(Mode: type, v, body) =
 proc encode*[T](v: T): seq[byte] {.deprecated: "use RlpBuf.encode instead".} =
   mixin append
 
-  withTracker(RlpTwoPassWriter, v):
+  withTracker(v):
     var writer = initTwoPassWriter(tracker)
     writer.append(v)
     result = move(writer.finish)
@@ -199,7 +199,7 @@ proc encode*[T](v: T): seq[byte] {.deprecated: "use RlpBuf.encode instead".} =
 proc computeRlpHash*[T](v: T): Hash32 {.deprecated: "use RlpBuf.computeHash instead".} =
   mixin append
 
-  withTracker(RlpHashWriter, v):
+  withTracker(v):
     var writer = initHashWriter(tracker)
     writer.append(v)
     result = writer.finish()
@@ -243,7 +243,7 @@ macro encodeList*(
 proc getEncodedLength*[T](v: T): int {.deprecated: "use RlpBuf.len instead".} =
   mixin append
 
-  withTracker(RlpTwoPassWriter, v):
+  withTracker(v):
     return tracker.finish()
 
 proc getEncodedLengthAndHash*[T](
@@ -251,7 +251,7 @@ proc getEncodedLengthAndHash*[T](
 ): (int, Hash32) {.deprecated: "use RlpBuf.len and RlpBuf.computeHash instead".} =
   mixin append
 
-  withTracker(RlpHashWriter, v):
+  withTracker(v):
     var writer = initHashWriter(tracker)
     writer.append(v)
     return (tracker.finish(), writer.finish())

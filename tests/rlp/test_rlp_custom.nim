@@ -513,7 +513,7 @@ suite "rlp trie nodes (RlpBufWriter vectors)":
   # The old-API encoding of a trie leaf: a 2-item list of the key path and
   # the blob-wrapped value.
   proc oldLeafHash(keypath: openArray[byte], value: auto): Hash32 =
-    var tracker: DynamicRlpLengthTracker[RlpHashWriter]
+    var tracker: DynamicRlpLengthTracker
     tracker.initLengthTracker()
     tracker.startList(2)
     tracker.append(keypath)

@@ -23,14 +23,14 @@ type
     inline: array[InlineListLengths, int]
     spilled: seq[int]
 
-  StaticRlpLengthTracker*[N: static int, Mode] = object
+  StaticRlpLengthTracker*[N: static int] = object
     pendingLists: StaticStackedCounters[N, PendingListItem]
     wrappedEncodings: DynamicStackedCounters[PendingWrapItem]
     lengths*: ListLengths
     wrapLengths*: seq[int]
     totalLength*: int
 
-  DynamicRlpLengthTracker*[Mode] = object
+  DynamicRlpLengthTracker* = object
     pendingLists: DynamicStackedCounters[PendingListItem]
     wrappedEncodings: DynamicStackedCounters[PendingWrapItem]
     lengths*: ListLengths
