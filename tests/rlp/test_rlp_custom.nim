@@ -23,7 +23,7 @@ proc `==`(a: ArrayBuf, b: seq): bool =
   a.data() == b
 
 # Check that both encoders produce the exact encoded bytes and hash.
-template checkVector(name: string, v: auto, encoded: string, hash: string) =
+template checkVector(name: string, v: auto, encoded: string, hash: string, checkTrailing: static[bool] = false) =
   checkpoint(name)
   let encBytes = hexToSeqByte(encoded)
   let h = Hash32.fromHex(hash)
@@ -34,6 +34,17 @@ template checkVector(name: string, v: auto, encoded: string, hash: string) =
     RlpBuf.encode(v) == encBytes # new encoder
     RlpBuf.len(v) == encBytes.len # new encoder
     RlpBuf.computeHash(v) == h # new encoder
+  when checkTrailing:
+    type TT = typeof(v)
+    let bytesWithTrailing = encBytes & @[1.byte, 0, 0]
+    try:
+      let z = rlp.decode(bytesWithTrailing, TT)
+      check false
+    except MalformedRlpError as exc:
+      check "has trailing bytes" in exc.msg
+
+template checkVector2(name: string, v: auto, encoded: string, hash: string) =
+  checkVector(name, v, encoded, hash, checkTrailing = true)
 
 # Check only the new encoder (for types the old encoder can't handle).
 template checkVectorNew(name: string, v: auto, encoded: string, hash: string) =
@@ -359,15 +370,15 @@ suite "rlp custom types (RlpBufWriter vectors)":
         "0x06f85d825208940000000000000000000000000000000000000001f843f84101c36481c8f83af838940000000000000000000000000000000000000000e1a0000000000000000000000000000000000000000000000000000000000000000001"
       rec8141Hash = "0x3e1777ae00638e92dc0082055c60819735ab227c383dea0c8c9a045fdf177f36"
 
-    checkVector "legacy status",
+    checkVector2 "legacy status",
       rec(LegacyReceipt), recLegacyStatusEnc, recLegacyStatusHash
-    checkVector "legacy hash",
+    checkVector2 "legacy hash",
       rec(LegacyReceipt, isHash = true), recLegacyHashEnc, recLegacyHashHash
-    checkVector "eip2930", rec(Eip2930Receipt), rec2930Enc, rec2930Hash
-    checkVector "eip1559", rec(Eip1559Receipt), rec1559Enc, rec1559Hash
-    checkVector "eip4844", rec(Eip4844Receipt), rec4844Enc, rec4844Hash
-    checkVector "eip7702", rec(Eip7702Receipt), rec7702Enc, rec7702Hash
-    checkVector "eip8141", rec(Eip8141Receipt), rec8141Enc, rec8141Hash
+    checkVector2 "eip2930", rec(Eip2930Receipt), rec2930Enc, rec2930Hash
+    checkVector2 "eip1559", rec(Eip1559Receipt), rec1559Enc, rec1559Hash
+    checkVector2 "eip4844", rec(Eip4844Receipt), rec4844Enc, rec4844Hash
+    checkVector2 "eip7702", rec(Eip7702Receipt), rec7702Enc, rec7702Hash
+    checkVector2 "eip8141", rec(Eip8141Receipt), rec8141Enc, rec8141Hash
 
   test "stored receipts":
     const
