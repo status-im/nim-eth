@@ -8,6 +8,7 @@
 {.push raises: [], checks: off.}
 
 import
+  stew/assign2,
   ./[addresses_rlp, base_rlp, hashes_rlp, transactions],
   ../rlp,
   ../rlp/[length_writer, two_pass_writer, hash_writer]
@@ -18,7 +19,7 @@ from stew/endians2 import toBytesBE
 export addresses_rlp, base_rlp, hashes_rlp, transactions, rlp
 
 type
-  RlpCounter[Mode] = object
+  RlpCounter = object
     count: int
   SomeRlpWriter = RlpWriter | RlpCounter | RlpBufWriter
 
@@ -27,7 +28,7 @@ template append(w: var RlpCounter, field: auto) =
 
 template withStartList(w: RlpWriter, ww: untyped{nkIdent}, body: untyped) =
   let count = block:
-    var ww: RlpCounter[typeof(w)]
+    var ww: RlpCounter
     body
     ww.count
   w.startList(count)
@@ -135,20 +136,12 @@ proc append*(w: var RlpWriter, x: TransactionFrame) =
 
 const
   EIP8141_PROOF_MODE* = 3
-  EIP8141_PROOF_CLAIM_LENGTH* = 64
+  EIP8141_CLAIM_LENGTHS_SIZE* = 2
   EIP8141_MAX_FRAMES* = 64
-
-template isHashWriter(_: type): bool = false
-template isHashWriter(_: type RlpBufWriter[RlpHashBuf]): bool = true
-template isHashWriter(_: type RlpBufWriter[RlpLenBuf[RlpHashBuf]]): bool = true
-template isHashWriter(_: type RlpHashWriter): bool = true
-template isHashWriter(_: type RlpCounter[RlpHashWriter]): bool = true
-template isHashWriter[N](_: type StaticRlpLengthTracker[N, RlpHashWriter]): bool = true
-template isHashWriter[N](_: type RlpCounter[StaticRlpLengthTracker[N, RlpHashWriter]]): bool = true
-template isHashWriter(_: type DynamicRlpLengthTracker[RlpHashWriter]): bool = true
-template isHashWriter(_: type RlpCounter[DynamicRlpLengthTracker[RlpHashWriter]]): bool = true
-
-func rlpHashForSigning*(tx: Transaction, eip155: bool): Hash32
+  EIP8141_ELIDED_FLAG = 0x40'u8
+    ## Marks a proof frame whose proof is elided, in the data that is hashed.
+    ## A transaction that sets it is invalid.
+  EIP8141_PROOF_LENGTH_SIZE = sizeof(uint32)
 
 proc appendTxEip8141(w: var SomeRlpWriter, tx: Transaction, signed: static bool) =
   ## The EIP-8141 field list - frame transactions carry no signature fields,
@@ -189,21 +182,7 @@ proc appendFields*(w: var SomeRlpWriter, tx: Transaction) =
   of TxType5:
     doAssert(false, "appendTxPayload: Unsupported tx type 5")
   of TxEip8141:
-    when isHashWriter(typeof(w)):
-      ## The transaction hash is keccak(0x06 || rlp([compute_sig_hash(tx),
-      ## witness_hash])), where the witness hash binds the proofs that the
-      ## signature hash elides.
-      let
-        signatureHash = rlpHashForSigning(tx, true)
-        witnessHash = withKeccak256:
-          for frame in tx.frames:
-            if frame.mode == EIP8141_PROOF_MODE:
-              let proofStart = min(frame.data.len, EIP8141_PROOF_CLAIM_LENGTH)
-              h.update(keccak256(frame.data.toOpenArray(proofStart, frame.data.len-1)).data)
-      w.append(signatureHash)
-      w.append(witnessHash)
-    else:
-      w.appendTxEip8141(tx, true)
+    w.appendTxEip8141(tx, true)
 
 proc appendTxPayload*(w: var RlpWriter, tx: Transaction) =
   ## Encodes the transaction as an RLP list of its fields - the list header
@@ -247,27 +226,32 @@ proc rlpEncodeEip7702(w: var RlpWriter, tx: Transaction) =
   w.withStartList(ww):
     ww.appendTxEip7702(tx, false)
 
+func claimEnd*(data: openArray[byte]): int =
+  ## The end of the claim `k || m || key || msg` that leads a proof frame's
+  ## data, as `claim_length(data)` but clamped to `data`: a transaction is
+  ## hashed before it is validated, so its claims may be malformed.
+  if data.len < EIP8141_CLAIM_LENGTHS_SIZE:
+    return data.len
+  min(data.len, EIP8141_CLAIM_LENGTHS_SIZE + data[0].int + data[1].int)
+
+func elidedData(data: openArray[byte]): seq[byte] =
+  ## `claim || uint32be(len(proof))`
+  let claimLength = claimEnd(data)
+  var elided = newSeqUninit[byte](claimLength + EIP8141_PROOF_LENGTH_SIZE)
+  assign(elided.toOpenArray(0, claimLength - 1), data.toOpenArray(0, claimLength - 1))
+  assign(elided.toOpenArray(claimLength, elided.high),
+    uint32(data.len - claimLength).toBytesBE())
+  elided
+
 proc appendFrameFields(w: var SomeRlpWriter, frame: TransactionFrame) =
+  let elide = frame.mode == EIP8141_PROOF_MODE and (frame.flags and EIP8141_ELIDED_FLAG) == 0
   w.append(frame.mode)
-  w.append(frame.flags)
+  w.append(if elide: frame.flags or EIP8141_ELIDED_FLAG else: frame.flags)
   w.append(frame.target)
   w.append((frame.gasLimit, frame.stateGasLimit))
   w.append(frame.value)
-  if frame.mode == EIP8141_PROOF_MODE:
-    # [data[0:64], len(data[64:])], sliced as in the EIP: the transaction
-    # is hashed before it is validated, so its proof frames may be shorter
-    # than a claim.
-    let claimLength = min(frame.data.len, EIP8141_PROOF_CLAIM_LENGTH)
-    template writeClaim(ww) =
-      ww.append(frame.data.toOpenArray(0, claimLength-1))
-      ww.append(uint64(frame.data.len - claimLength))
-
-    when typeof(w) isnot RlpBufWriter:
-      w.startList(2)
-      w.writeClaim()
-    else:
-      w.withListLen(ww):
-        ww.writeClaim()
+  if elide:
+    w.append(elidedData(frame.data))
   else:
     w.append(frame.data)
 
@@ -616,7 +600,40 @@ proc appendItem*(w: var RlpBufWriter, tx: Transaction) =
   else:
     w.appendAsBlob(tx)
 
-template computeTxHash*(tx: Transaction): Hash32 =
+import
+  ../keccak/keccak_xkcp
+
+proc computeFrameSignatureHash40*(tx: Transaction): SignatureHash40 =
+  ## shake256(0x06 || rlp(elided_tx), 40)
+  # TODO: use something similar to rlpHashForSigning but with shake256
+  let data = encodeForSigning(tx, true)
+  shake256(data, result.data)
+
+proc computeFrameSignatureHash*(tx: Transaction): Hash32 =
+  ## The canonical 32-byte signature hash, the first 32 bytes of the 40-byte
+  ## signature hash.
+  # TODO: use something similar to rlpHashForSigning but with shake256
+  let data = encodeForSigning(tx, true)
+  shake256(data, result.data)
+
+template computeFrameTransactionHash*(tx: Transaction): Hash32 =
+  ## The transaction hash is the signature hash, so that transactions that
+  ## differ only in proofs of the same length share it.
+  computeFrameSignatureHash(tx)
+
+proc computeTxHash*(tx: Transaction): Hash32 =
+  if tx.txType == TxEip8141:
+    # EIP-8141: the hash is the signature hash, which covers neither the
+    # encoding nor the proofs.
+    computeFrameTransactionHash(tx)
+  else:
+    RlpBuf.computeHash(tx)
+
+template computeWireHash*(tx: Transaction): Hash32 =
+  ## The hash that identifies `tx` to peers, in announcements, requests and
+  ## wherever a transaction is tracked to decide whether to request, validate
+  ## or relay it. For a frame transaction it is the payload hash, as its
+  ## transaction hash is shared by variants that differ in their proofs.
   RlpBuf.computeHash(tx)
 
 func computeHashForSigning*(_: type RlpBuf, tx: Transaction, eip155: bool): Hash32 {.deprecated.} =

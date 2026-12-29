@@ -16,7 +16,7 @@
 {.push gcsafe, raises: [].}
 
 import
-  std/strutils,
+  std/[strutils, typetraits],
   stew/[arraybuf, byteutils, shims/macros],
   pkg/results,
   ./[object_serialization, utils]

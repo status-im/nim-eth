@@ -127,6 +127,9 @@ proc readReceiptTyped(rlp: var Rlp, receipt: var Receipt) {.raises: [RlpError].}
       rlp.read(receipt.cumulativeGasUsed)
       rlp.read(receipt.payer)
       rlp.read(receipt.frameReceipts)
+
+    if rlp.hasData:
+      raise newException(MalformedRlpError, "Frame Transaction Receipt has trailing bytes")
     return
 
   rlp.consumeList:
@@ -183,6 +186,10 @@ proc read*(rlp: var Rlp, T: type Receipt): Receipt {.raises: [RlpError].} =
   var receipt: Receipt
   if rlp.isList:
     rlp.readReceiptLegacy(receipt)
+    # readReceiptLegacy also used by read(seq[Receipt])
+    # So check for trailing bytes here
+    if rlp.hasData:
+      raise newException(MalformedRlpError, "Legacy Receipt has trailing bytes")
   else:
     rlp.readReceiptTyped(receipt)
   receipt
