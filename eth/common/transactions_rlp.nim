@@ -601,7 +601,7 @@ proc appendItem*(w: var RlpBufWriter, tx: Transaction) =
     w.appendAsBlob(tx)
 
 import
-  eth/keccak/keccak_xkcp
+  ../keccak/keccak_xkcp
 
 proc computeFrameSignatureHash40*(tx: Transaction): SignatureHash40 =
   ## shake256(0x06 || rlp(elided_tx), 40)
