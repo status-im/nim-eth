@@ -428,8 +428,9 @@ proc decodeMessagePacket(c: var Codec, fromAddr: Address, nonce: AESGCMNonce,
   if pt.isNone():
     # Don't consider this an error, the session got probably removed at the
     # peer's side and a random message is send.
+    # The packet is not authenticated, so its source can be spoofed. Keep the
+    # session, its keys get replaced once a new handshake completes.
     trace "Decrypting failed (invalid keys)"
-    c.sessions.del(srcId, fromAddr)
     discovery_session_decrypt_failures.inc()
     return ok(Packet(flag: Flag.OrdinaryMessage, requestNonce: nonce,
       srcId: srcId))
