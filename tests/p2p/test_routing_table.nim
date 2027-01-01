@@ -9,7 +9,7 @@
 {.used.}
 
 import
-  std/os,
+  std/[os, sequtils],
   unittest2,
   ../../eth/net/utils,
   ../../eth/enr/enr,
@@ -825,3 +825,64 @@ suite "Routing Table Tests":
     check:
       filteredNeignbours.len() == 1
       filteredNeignbours[0] == nodes[0]
+
+  test "neighboursAtDistances serves the distances in request order":
+    let local = generateNode(PrivateKey.random(rng[]))
+    var table = RoutingTable.init(local.id, 1, ipLimits, rng = rng)
+
+    let
+      nodes254 = local.nodesAtDistance(rng[], 254, 8)
+      nodes256 = local.nodesAtDistance(rng[], 256, 8)
+    for n in nodes256 & nodes254:
+      check table.addNode(n) == Added
+
+    let first254 = table.neighboursAtDistances(@[254'u16, 256], k = 10)
+    check:
+      first254.len == 10
+      first254[0 ..< 8].allIt(it in nodes254)
+      first254[8 ..< 10].allIt(it in nodes256)
+
+    let first256 = table.neighboursAtDistances(@[256'u16, 254], k = 10)
+    check:
+      first256.len == 10
+      first256[0 ..< 8].allIt(it in nodes256)
+      first256[8 ..< 10].allIt(it in nodes254)
+
+  test "neighboursAtDistances in a bucket that covers several distances":
+    let local = generateNode(PrivateKey.random(rng[]))
+    var table = RoutingTable.init(local.id, 1, ipLimits, rng = rng)
+
+    # 15 nodes fit in the first bucket, which covers all distances.
+    let nodes255 = local.nodesAtDistance(rng[], 255, 5)
+    for n in local.nodesAtDistance(rng[], 256, 5) & nodes255 &
+        local.nodesAtDistance(rng[], 254, 5):
+      check table.addNode(n) == Added
+    check table.buckets.len == 1
+
+    let res = table.neighboursAtDistances(@[255'u16])
+    check:
+      res.len == nodes255.len
+      res.allIt(it in nodes255)
+
+  test "neighboursAtDistances skips repeated and invalid distances":
+    let local = generateNode(PrivateKey.random(rng[]))
+    var table = RoutingTable.init(local.id, 1, ipLimits, rng = rng)
+
+    let nodes = local.nodesAtDistance(rng[], 256, 4)
+    for n in nodes:
+      check table.addNode(n) == Added
+
+    check:
+      table.neighboursAtDistances(@[256'u16, 256, 256]).len == nodes.len
+      table.neighboursAtDistances(@[0'u16, 257, high(uint16)]).len == 0
+
+  test "neighboursAtDistances with seenOnly":
+    let local = generateNode(PrivateKey.random(rng[]))
+    var table = RoutingTable.init(local.id, 1, ipLimits, rng = rng)
+
+    let nodes = local.nodesAtDistance(rng[], 256, 4)
+    for n in nodes:
+      check table.addNode(n) == Added
+    table.setJustSeen(nodes[2])
+
+    check table.neighboursAtDistances(@[256'u16], seenOnly = true) == @[nodes[2]]
