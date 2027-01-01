@@ -1109,6 +1109,59 @@ suite "Discovery v5.1 Tests":
     await node1.closeWait()
     await node2.closeWait()
 
+  asyncTest "Spoofed undecryptable packet does not break the session":
+    let
+      # Short response timeout so a dropped ping fails fast in the test.
+      config = DiscoveryConfig.init(
+        DefaultTableIpLimit, DefaultBucketIpLimit, DefaultBitsPerHop,
+        defaultHandshakeTimeout, 500.milliseconds, defaultSessionsSize, false)
+      node1 = initDiscoveryNode(rng, PrivateKey.random(rng[]), localAddress(20301),
+        config = config)
+      node2 = initDiscoveryNode(rng, PrivateKey.random(rng[]), localAddress(20302),
+        config = config)
+
+    # Do a ping first so a session is created.
+    check (await node1.ping(node2.localNode.toNode())).isOk()
+
+    # Random packet with the node id and address of node2, but made without any
+    # of its secrets. It arrives while node1 is waiting for the pong of node2.
+    var spoofCodec = Codec(localNode: node2.localNode,
+      privKey: PrivateKey.random(rng[]), sessions: Sessions.init(5))
+    let
+      (spoofed, _) = encodeMessagePacket(rng[], spoofCodec, node1.localNode.id,
+        node1.localNode.address.get(), @[])
+      pingFuture = node1.ping(node2.localNode.toNode())
+    node1.receive(node2.localNode.address.get(), spoofed)
+
+    check (await pingFuture).isOk()
+
+    await node1.closeWait()
+    await node2.closeWait()
+
+  asyncTest "New handshake after a peer lost its session":
+    let
+      node1 = initDiscoveryNode(
+        rng, PrivateKey.random(rng[]), localAddress(20301))
+      node2 = initDiscoveryNode(
+        rng, PrivateKey.random(rng[]), localAddress(20302))
+
+    check (await node1.ping(node2.localNode.toNode())).isOk()
+
+    # The peer that lost its session sends the next request.
+    node2.codec.sessions.del(node1.localNode.id, node1.localNode.address.get())
+    check:
+      (await node2.ping(node1.localNode.toNode())).isOk()
+      (await node1.ping(node2.localNode.toNode())).isOk()
+
+    # The peer that still has the old session sends the next request.
+    node2.codec.sessions.del(node1.localNode.id, node1.localNode.address.get())
+    check:
+      (await node1.ping(node2.localNode.toNode())).isOk()
+      (await node2.ping(node1.localNode.toNode())).isOk()
+
+    await node1.closeWait()
+    await node2.closeWait()
+
   asyncTest "Ping back on inbound handshake":
     let
       # pingBackMax = 0 so the ping-back fires immediately, keeping the test fast

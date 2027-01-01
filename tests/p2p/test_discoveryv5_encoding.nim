@@ -691,6 +691,40 @@ suite "Discovery v5.1 Additional Encode/Decode":
       decoded.get().messageOpt.get().ping.enrSeq == 0
       decoded[].requestNonce == nonce
 
+  test "Undecryptable Ordinary Message Packet does not remove the session":
+    let
+      initiatorKey = rng[].generate(AesKey)
+      recipientKey = rng[].generate(AesKey)
+    codecA.sessions.store(nodeB.id, nodeB.address.get(), recipientKey,
+      initiatorKey)
+    codecB.sessions.store(nodeA.id, nodeA.address.get(), initiatorKey,
+      recipientKey)
+
+    # Only the node id and address of node A are used here, no secrets of it.
+    var spoofCodec = Codec(localNode: nodeA, privKey: PrivateKey.random(rng[]),
+      sessions: Sessions.init(5))
+    let
+      (spoofed, spoofedNonce) = encodeMessagePacket(rng[], spoofCodec, nodeB.id,
+        nodeB.address.get(), @[])
+      decodedSpoofed = codecB.decodePacket(nodeA.address.get(), spoofed)
+    check:
+      decodedSpoofed.isOk()
+      decodedSpoofed[].flag == OrdinaryMessage
+      decodedSpoofed[].messageOpt.isNone()
+      decodedSpoofed[].requestNonce == spoofedNonce
+
+    # The next message of the real node A should still decrypt.
+    let
+      reqId = RequestId.init(rng[])
+      message = encodeMessage(PingMessage(enrSeq: 0), reqId)
+      (data, _) = encodeMessagePacket(rng[], codecA, nodeB.id,
+        nodeB.address.get(), message)
+      decoded = codecB.decodePacket(nodeA.address.get(), data)
+    check:
+      decoded.isOk()
+      decoded[].messageOpt.isSome()
+      decoded[].messageOpt.get().reqId == reqId
+
   test "Encode / Decode Ordinary Message Packet - TalkResp Payload limit":
     let
       payload = repeat(5.byte, maxDiscv5TalkRespPayload)
