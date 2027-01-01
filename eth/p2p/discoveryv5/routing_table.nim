@@ -8,7 +8,7 @@
 {.push raises: [], gcsafe.}
 
 import
-  std/[algorithm, times, sequtils, bitops, sets, tables],
+  std/[algorithm, times, bitops, sets, tables],
   bearssl/rand, results,
   stint, chronicles, metrics, chronos,
   ../../net/utils,
@@ -542,22 +542,46 @@ func neighbours*(
 
 func neighboursAtDistance*(r: RoutingTable, distance: uint16,
     k: int = BUCKET_SIZE, seenOnly = false): seq[DiscoveryNode] =
-  ## Return up to k neighbours at given logarithmic distance.
-  result = r.neighbours(idAtDistance(r.localId, distance), k, seenOnly)
-  # This is a bit silly, first getting closest nodes then to only keep the ones
-  # that are exactly the requested distance.
-  keepIf(result, proc(n: DiscoveryNode): bool =
-    logDistance(n.id, r.localId) == distance)
+  ## Return up to k nodes at the given logarithmic distance from the local node.
+  if distance == 0 or distance > ID_SIZE or k <= 0:
+    return @[]
+
+  let
+    bit = 1.u256 shl (distance.int - 1) # the highest bit that differs
+    lowBits = bit - 1.u256 # all bits below it, free to take any value
+    rangeStart = (r.localId xor bit) and not lowBits # lowest id in the range
+    rangeEnd = rangeStart or lowBits # highest id in the range
+
+  # First bucket that overlaps the range, i.e. the one holding `rangeStart`.
+  var i = lowerBound(r.buckets, rangeStart) do(a: KBucket, b: NodeId) -> int:
+    cmp(a.iend, b)
+  var res: seq[DiscoveryNode]
+  while i < r.buckets.len and r.buckets[i].istart <= rangeEnd:
+    for n in r.buckets[i].nodes:
+      # The range check only filters in the bucket holding the local id, as
+      # that bucket covers several distances.
+      if (not seenOnly or n.seen) and n.id >= rangeStart and n.id <= rangeEnd:
+        res.add(n)
+        if res.len >= k:
+          return res
+    inc i
+  res
 
 func neighboursAtDistances*(r: RoutingTable, distances: seq[uint16],
     k: int = BUCKET_SIZE, seenOnly = false): seq[DiscoveryNode] =
-  ## Return up to k neighbours at given logarithmic distances.
-  var res: seq[DiscoveryNode]
-  for d in distances.deduplicate():
-    for n in r.neighboursAtDistance(d, k, seenOnly):
-      res.add(n)
-      if res.len >= k:
-        return res
+  ## Return up to k nodes at the given logarithmic distances from the local
+  ## node. The distances are served in the given order, so the nodes at an
+  ## earlier distance take precedence. A repeated distance is served once.
+  var
+    served: array[ID_SIZE + 1, bool]
+    res: seq[DiscoveryNode]
+  for d in distances:
+    if res.len >= k:
+      break
+    if d > ID_SIZE or served[d]:
+      continue
+    served[d] = true
+    res.add(r.neighboursAtDistance(d, k - res.len, seenOnly))
   res
 
 func len*(r: RoutingTable): int =
