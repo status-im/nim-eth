@@ -89,7 +89,8 @@ proc fromString*(T: type ENode, e: string): ENodeResult[ENode] =
       return err(IncorrectDiscPort)
     try:
       uport = parseInt(uri.query[9..^1])
-      if uport <= 0 or uport > 65535:
+      # UDP port 0 signals a node without discovery, which requires a TCP port
+      if uport < 0 or uport > 65535 or (uport == 0 and tport == 0):
         return err(IncorrectDiscPort)
     except ValueError:
       return err(IncorrectDiscPort)
