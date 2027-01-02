@@ -485,9 +485,11 @@ proc decodeHandshakePacket(c: var Codec, fromAddr: Address, nonce: AESGCMNonce,
     return err("Invalid header for handshake message packet")
 
   let key = HandshakeKey(nodeId: srcId, address: fromAddr)
-  var challenge: Challenge
-  if not c.handshakes.pop(key, challenge):
+  # Peek only: the challenge is removed once the id-signature is verified, or
+  # by the `sendWhoareyou` timeout.
+  if not c.hasHandshake(key):
     return err("No challenge found: timed out or unsolicited packet")
+  let challenge = c.handshakes.getOrDefault(key)
 
   # This should be the compressed public key. But as we use the provided
   # ephKeySize, it should also work with full sized key. However, the idNonce
@@ -536,6 +538,9 @@ proc decodeHandshakePacket(c: var Codec, fromAddr: Address, nonce: AESGCMNonce,
   if not verifyIdSignature(sig, challenge.whoareyouData.challengeData,
       ephKeyRaw, c.localNode.id, pubkey):
     return err("Invalid id-signature")
+
+  # Handshake authenticated, challenge is used up.
+  c.handshakes.del(key)
 
   # Do the key derivation step only after id-signature is verified as this is
   # costly.

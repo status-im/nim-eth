@@ -664,6 +664,60 @@ suite "Discovery v5.1 Additional Encode/Decode":
       decoded.get().node.isSome()
       decoded.get().node.get().record.seqNum == 1
 
+  test "Handshake Message Packet with an invalid id-signature keeps the challenge":
+    let
+      requestNonce = rng[].generate(AESGCMNonce)
+      recordSeq = 1'u64
+      reqId = RequestId.init(rng[])
+      message = encodeMessage(PingMessage(enrSeq: 0), reqId)
+      pubkey = Opt.some(privKeyA.toPublicKey())
+      key = HandshakeKey(nodeId: nodeA.id, address: nodeA.address.get())
+      whoareyou = encodeWhoareyouPacket(rng[], codecB, nodeA.id,
+        nodeA.address.get(), requestNonce, recordSeq, pubkey)
+      decodedWhoareyou = codecA.decodePacket(nodeB.address.get(), whoareyou)
+
+    # Handshake with the node id and address of node A, signed with another key.
+    var spoofCodec = Codec(localNode: nodeA, privKey: PrivateKey.random(rng[]),
+      sessions: Sessions.init(5))
+    let spoofed = encodeHandshakePacket(rng[], spoofCodec, nodeB.id,
+      nodeB.address.get(), message, decodedWhoareyou[].whoareyou,
+      privKeyB.toPublicKey())
+    check:
+      codecB.decodePacket(nodeA.address.get(), spoofed).isErr()
+      codecB.hasHandshake(key)
+
+    # The handshake of node A itself still succeeds and uses up the challenge.
+    let
+      data = encodeHandshakePacket(rng[], codecA, nodeB.id,
+        nodeB.address.get(), message, decodedWhoareyou[].whoareyou,
+        privKeyB.toPublicKey())
+      decoded = codecB.decodePacket(nodeA.address.get(), data)
+    check:
+      decoded.isOk()
+      decoded.get().message.reqId == reqId
+      not codecB.hasHandshake(key)
+
+  test "Authenticated Handshake Message Packet that fails to decrypt uses up the challenge":
+    let
+      requestNonce = rng[].generate(AESGCMNonce)
+      recordSeq = 1'u64
+      message = encodeMessage(PingMessage(enrSeq: 0), RequestId.init(rng[]))
+      pubkey = Opt.some(privKeyA.toPublicKey())
+      key = HandshakeKey(nodeId: nodeA.id, address: nodeA.address.get())
+      whoareyou = encodeWhoareyouPacket(rng[], codecB, nodeA.id,
+        nodeA.address.get(), requestNonce, recordSeq, pubkey)
+      decodedWhoareyou = codecA.decodePacket(nodeB.address.get(), whoareyou)
+
+    # A valid handshake of node A of which the message got corrupted.
+    var data = encodeHandshakePacket(rng[], codecA, nodeB.id,
+      nodeB.address.get(), message, decodedWhoareyou[].whoareyou,
+      privKeyB.toPublicKey())
+    data[^1] = data[^1] xor 0xff
+
+    check:
+      codecB.decodePacket(nodeA.address.get(), data).isErr()
+      not codecB.hasHandshake(key)
+
   test "Encode / Decode Ordinary Message Packet":
     let
       m = PingMessage(enrSeq: 0)
